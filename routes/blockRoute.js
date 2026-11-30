@@ -1,0 +1,126 @@
+import express from 'express';
+import { getBlockData, createBlock, updateBlock, deleteBlock } from '../controller/blockController.js';
+
+const blockRouter = express.Router();
+
+/**
+ * @swagger
+ * tags:
+ *   name: Block
+ *   description: Block master APIs (district wise)
+ */
+
+/**
+ * @swagger
+ * /api/block/create:
+ *   post:
+ *     summary: Create a block
+ *     tags: [Block]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [districtId, name]
+ *             properties:
+ *               districtId:
+ *                 type: string
+ *                 format: uuid
+ *               name:
+ *                 type: string
+ *                 example: Daskroi
+ *               status:
+ *                 type: boolean
+ *                 example: true
+ *     responses:
+ *       201:
+ *         description: Block created successfully
+ *       400:
+ *         description: Validation error or block already exists
+ *       404:
+ *         description: District not found
+ */
+blockRouter.post('/create', createBlock);
+
+/**
+ * @swagger
+ * /api/block/list:
+ *   get:
+ *     summary: Get blocks (optionally of one district)
+ *     tags: [Block]
+ *     parameters:
+ *       - in: query
+ *         name: districtId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: List of blocks
+ *       400:
+ *         description: Invalid district id
+ */
+blockRouter.get('/list', getBlockData);
+
+/**
+ * @swagger
+ * /api/block/update/{id}:
+ *   put:
+ *     summary: Update a block
+ *     tags: [Block]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name]
+ *             properties:
+ *               districtId:
+ *                 type: string
+ *                 format: uuid
+ *               name:
+ *                 type: string
+ *                 example: Daskroi
+ *               status:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Block updated successfully
+ *       400:
+ *         description: Validation error or duplicate block
+ *       404:
+ *         description: Block or district not found
+ */
+blockRouter.put('/update/:id', updateBlock);
+
+/**
+ * @swagger
+ * /api/block/delete/{id}:
+ *   delete:
+ *     summary: Delete a block (soft delete)
+ *     tags: [Block]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Block deleted successfully
+ *       404:
+ *         description: Block not found
+ */
+blockRouter.delete('/delete/:id', deleteBlock);
+
+export default blockRouter;

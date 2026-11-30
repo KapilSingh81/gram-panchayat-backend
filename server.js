@@ -1,0 +1,39 @@
+import express from 'express';
+import cors from 'cors';
+import 'dotenv/config';
+import { dbConnect } from './config/db.config.js';
+import countryRouter from './routes/countryRoutes.js';
+import swaggerUi from "swagger-ui-express";
+import { swaggerSpec } from "./config/swagger.config.js";
+import stateRouter from './routes/stateRoutes.js';
+import districtRouter from './routes/districtRoutes.js';
+import blockRouter from './routes/blockRoute.js';
+import gramPanchayatRouter from './routes/gramPanchayatRoute.js';
+import villageRouter from './routes/villageRoute.js';
+
+
+const app = express();
+const port =  process.env.PORT;
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+
+app.use('/api/country' , countryRouter);
+app.use('/api/state', stateRouter);
+app.use('/api/district', districtRouter);
+app.use('/api/block', blockRouter);
+app.use('/api/gram-panchayat', gramPanchayatRouter);
+app.use('/api/village', villageRouter);
+
+dbConnect.sync()
+    .then(() => console.log('Database synced'))
+    .catch(err => console.log(err));
+
+app.get('/', (req, res) => {
+    res.send('Welcome to Gram Panchayat API');
+});
+
+app.listen(port, "0.0.0.0", () => {
+  console.log(`http://localhost:${port}/ `);
+});

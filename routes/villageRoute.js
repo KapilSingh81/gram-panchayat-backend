@@ -1,0 +1,152 @@
+import express from 'express';
+import { getVillageData, createVillage, updateVillage, deleteVillage } from '../controller/villageController.js';
+
+const villageRouter = express.Router();
+
+/**
+ * @swagger
+ * tags:
+ *   name: Village
+ *   description: Village master APIs (gram panchayat wise)
+ */
+
+/**
+ * @swagger
+ * /api/village/create:
+ *   post:
+ *     summary: Create a village
+ *     tags: [Village]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [gramPanchayatId, name]
+ *             properties:
+ *               gramPanchayatId:
+ *                 type: string
+ *                 format: uuid
+ *               name:
+ *                 type: string
+ *                 example: Shela
+ *               femalePopulation:
+ *                 type: integer
+ *                 example: 1200
+ *               malePopulation:
+ *                 type: integer
+ *                 example: 1300
+ *               area:
+ *                 type: number
+ *                 description: Area of the village
+ *                 example: 15.5
+ *               totalHospital:
+ *                 type: integer
+ *                 example: 2
+ *               totalSchool:
+ *                 type: integer
+ *                 example: 4
+ *               status:
+ *                 type: boolean
+ *                 example: true
+ *     responses:
+ *       201:
+ *         description: Village created successfully
+ *       400:
+ *         description: Validation error or village already exists
+ *       404:
+ *         description: Gram panchayat not found
+ */
+villageRouter.post('/create', createVillage);
+
+/**
+ * @swagger
+ * /api/village/list:
+ *   get:
+ *     summary: Get villages (optionally of one gram panchayat)
+ *     tags: [Village]
+ *     parameters:
+ *       - in: query
+ *         name: gramPanchayatId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: List of villages
+ *       400:
+ *         description: Invalid gram panchayat id
+ */
+villageRouter.get('/list', getVillageData);
+
+/**
+ * @swagger
+ * /api/village/update/{id}:
+ *   put:
+ *     summary: Update a village
+ *     tags: [Village]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name]
+ *             properties:
+ *               gramPanchayatId:
+ *                 type: string
+ *                 format: uuid
+ *               name:
+ *                 type: string
+ *                 example: Shela
+ *               femalePopulation:
+ *                 type: integer
+ *               malePopulation:
+ *                 type: integer
+ *               area:
+ *                 type: number
+ *               totalHospital:
+ *                 type: integer
+ *               totalSchool:
+ *                 type: integer
+ *               status:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Village updated successfully
+ *       400:
+ *         description: Validation error or duplicate village
+ *       404:
+ *         description: Village or gram panchayat not found
+ */
+villageRouter.put('/update/:id', updateVillage);
+
+/**
+ * @swagger
+ * /api/village/delete/{id}:
+ *   delete:
+ *     summary: Delete a village (soft delete)
+ *     tags: [Village]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Village deleted successfully
+ *       404:
+ *         description: Village not found
+ */
+villageRouter.delete('/delete/:id', deleteVillage);
+
+export default villageRouter;
