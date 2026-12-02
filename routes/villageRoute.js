@@ -45,7 +45,30 @@ const villageRouter = express.Router();
  *                 example: 2
  *               totalSchool:
  *                 type: integer
+ *                 description: Must be >= primarySchool + secondarySchool
  *                 example: 4
+ *               primarySchool:
+ *                 type: integer
+ *                 example: 2
+ *               secondarySchool:
+ *                 type: integer
+ *                 example: 2
+ *               totalRoads:
+ *                 type: integer
+ *                 example: 5
+ *               totalShops:
+ *                 type: integer
+ *                 example: 12
+ *               crops:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 example: [Wheat, Rice, Sugarcane]
+ *               diseases:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 example: [Dengue, Malaria]
  *               status:
  *                 type: boolean
  *                 example: true
@@ -116,13 +139,32 @@ villageRouter.get('/list', getVillageData);
  *                 type: integer
  *               totalSchool:
  *                 type: integer
+ *                 description: Must be >= primarySchool + secondarySchool
+ *               primarySchool:
+ *                 type: integer
+ *               secondarySchool:
+ *                 type: integer
+ *               totalRoads:
+ *                 type: integer
+ *               totalShops:
+ *                 type: integer
+ *               crops:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 example: [Wheat, Rice]
+ *               diseases:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 example: [Dengue]
  *               status:
  *                 type: boolean
  *     responses:
  *       200:
  *         description: Village updated successfully
  *       400:
- *         description: Validation error or duplicate village
+ *         description: Validation error, invalid id, or duplicate village
  *       404:
  *         description: Village or gram panchayat not found
  */
@@ -144,6 +186,8 @@ villageRouter.put('/update/:id', updateVillage);
  *     responses:
  *       200:
  *         description: Village deleted successfully
+ *       400:
+ *         description: Invalid village id
  *       404:
  *         description: Village not found
  */

@@ -10,6 +10,8 @@ import districtRouter from './routes/districtRoutes.js';
 import blockRouter from './routes/blockRoute.js';
 import gramPanchayatRouter from './routes/gramPanchayatRoute.js';
 import villageRouter from './routes/villageRoute.js';
+import roleRouter from './routes/roleRoute.js';
+import userRouter from './routes/userRoutes.js';
 
 
 const app = express();
@@ -25,6 +27,8 @@ app.use('/api/district', districtRouter);
 app.use('/api/block', blockRouter);
 app.use('/api/gram-panchayat', gramPanchayatRouter);
 app.use('/api/village', villageRouter);
+app.use('/api/role', roleRouter);
+app.use('/api/user', userRouter);
 
 dbConnect.sync()
     .then(() => console.log('Database synced'))
