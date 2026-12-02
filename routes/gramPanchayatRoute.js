@@ -5,6 +5,7 @@ import {
     updateGramPanchayat,
     deleteGramPanchayat,
 } from '../controller/gramPanchayatController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const gramPanchayatRouter = express.Router();
 
@@ -46,7 +47,7 @@ const gramPanchayatRouter = express.Router();
  *       404:
  *         description: Block not found
  */
-gramPanchayatRouter.post('/create', createGramPanchayat);
+gramPanchayatRouter.post('/create', Auth, createGramPanchayat);
 
 /**
  * @swagger
@@ -66,7 +67,7 @@ gramPanchayatRouter.post('/create', createGramPanchayat);
  *       400:
  *         description: Invalid block id
  */
-gramPanchayatRouter.get('/list', getGramPanchayatData);
+gramPanchayatRouter.get('/list', Auth, getGramPanchayatData);
 
 /**
  * @swagger
@@ -105,7 +106,7 @@ gramPanchayatRouter.get('/list', getGramPanchayatData);
  *       404:
  *         description: Gram panchayat or block not found
  */
-gramPanchayatRouter.put('/update/:id', updateGramPanchayat);
+gramPanchayatRouter.put('/update/:id', Auth, updateGramPanchayat);
 
 /**
  * @swagger
@@ -126,6 +127,6 @@ gramPanchayatRouter.put('/update/:id', updateGramPanchayat);
  *       404:
  *         description: Gram panchayat not found
  */
-gramPanchayatRouter.delete('/delete/:id', deleteGramPanchayat);
+gramPanchayatRouter.delete('/delete/:id', Auth, deleteGramPanchayat);
 
 export default gramPanchayatRouter;

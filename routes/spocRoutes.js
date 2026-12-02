@@ -1,6 +1,7 @@
 // routes/spocRoutes.js
 import express from 'express';
 import { getSpocData, createSpoc, updateSpoc, deleteSpoc } from '../controller/spocController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const spocRouter = express.Router();
 
@@ -80,7 +81,7 @@ const spocRouter = express.Router();
  *       404:
  *         description: State, district, block or gram panchayat not found
  */
-spocRouter.post('/create', createSpoc);
+spocRouter.post('/create', Auth, createSpoc);
 
 /**
  * @swagger
@@ -111,7 +112,7 @@ spocRouter.post('/create', createSpoc);
  *       400:
  *         description: Invalid filter value
  */
-spocRouter.get('/list', getSpocData);
+spocRouter.get('/list', Auth, getSpocData);
 
 /**
  * @swagger
@@ -178,7 +179,7 @@ spocRouter.get('/list', getSpocData);
  *       404:
  *         description: SPOC or area not found
  */
-spocRouter.put('/update/:id', updateSpoc);
+spocRouter.put('/update/:id', Auth, updateSpoc);
 
 /**
  * @swagger
@@ -201,6 +202,6 @@ spocRouter.put('/update/:id', updateSpoc);
  *       404:
  *         description: SPOC not found
  */
-spocRouter.delete('/delete/:id', deleteSpoc);
+spocRouter.delete('/delete/:id', Auth, deleteSpoc);
 
 export default spocRouter;

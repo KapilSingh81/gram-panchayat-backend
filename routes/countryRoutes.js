@@ -1,5 +1,6 @@
 import express from 'express';
 import { getCountryData, createCountry, updateCountry, deleteCountry } from '../controller/countryController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const countryRouter = express.Router();
 
@@ -40,7 +41,7 @@ const countryRouter = express.Router();
  *       400:
  *         description: Validation error or country already exists
  */
-countryRouter.post('/create', createCountry);
+countryRouter.post('/create', Auth, createCountry);
 
 /**
  * @swagger
@@ -52,7 +53,7 @@ countryRouter.post('/create', createCountry);
  *       200:
  *         description: List of countries
  */
-countryRouter.get('/list', getCountryData);
+countryRouter.get('/list', Auth, getCountryData);
 
 /**
  * @swagger
@@ -92,7 +93,7 @@ countryRouter.get('/list', getCountryData);
  *       404:
  *         description: Country not found
  */
-countryRouter.put('/update/:id', updateCountry);
+countryRouter.put('/update/:id', Auth, updateCountry);
 
 /**
  * @swagger
@@ -113,6 +114,6 @@ countryRouter.put('/update/:id', updateCountry);
  *       404:
  *         description: Country not found
  */
-countryRouter.delete('/delete/:id', deleteCountry);
+countryRouter.delete('/delete/:id', Auth, deleteCountry);
 
 export default countryRouter;

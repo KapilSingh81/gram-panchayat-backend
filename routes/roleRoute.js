@@ -1,5 +1,6 @@
 import express from 'express';
 import { getRoleData, createRole, updateRole, deleteRole } from '../controller/roleController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const roleRouter = express.Router();
 
@@ -37,7 +38,7 @@ const roleRouter = express.Router();
  *       400:
  *         description: Validation error or role already exists
  */
-roleRouter.post('/create', createRole);
+roleRouter.post('/create', Auth, createRole);
 
 /**
  * @swagger
@@ -49,7 +50,7 @@ roleRouter.post('/create', createRole);
  *       200:
  *         description: List of roles
  */
-roleRouter.get('/list', getRoleData);
+roleRouter.get('/list', Auth, getRoleData);
 
 /**
  * @swagger
@@ -86,7 +87,7 @@ roleRouter.get('/list', getRoleData);
  *       404:
  *         description: Role not found
  */
-roleRouter.put('/update/:id', updateRole);
+roleRouter.put('/update/:id', Auth, updateRole);
 
 /**
  * @swagger
@@ -107,6 +108,6 @@ roleRouter.put('/update/:id', updateRole);
  *       404:
  *         description: Role not found
  */
-roleRouter.delete('/delete/:id', deleteRole);
+roleRouter.delete('/delete/:id', Auth, deleteRole);
 
 export default roleRouter;

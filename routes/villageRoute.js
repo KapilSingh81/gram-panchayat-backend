@@ -1,5 +1,6 @@
 import express from 'express';
 import { getVillageData, createVillage, updateVillage, deleteVillage } from '../controller/villageController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const villageRouter = express.Router();
 
@@ -80,7 +81,7 @@ const villageRouter = express.Router();
  *       404:
  *         description: Gram panchayat not found
  */
-villageRouter.post('/create', createVillage);
+villageRouter.post('/create', Auth, createVillage);
 
 /**
  * @swagger
@@ -100,7 +101,7 @@ villageRouter.post('/create', createVillage);
  *       400:
  *         description: Invalid gram panchayat id
  */
-villageRouter.get('/list', getVillageData);
+villageRouter.get('/list', Auth, getVillageData);
 
 /**
  * @swagger
@@ -168,7 +169,7 @@ villageRouter.get('/list', getVillageData);
  *       404:
  *         description: Village or gram panchayat not found
  */
-villageRouter.put('/update/:id', updateVillage);
+villageRouter.put('/update/:id', Auth, updateVillage);
 
 /**
  * @swagger
@@ -191,6 +192,6 @@ villageRouter.put('/update/:id', updateVillage);
  *       404:
  *         description: Village not found
  */
-villageRouter.delete('/delete/:id', deleteVillage);
+villageRouter.delete('/delete/:id', Auth, deleteVillage);
 
 export default villageRouter;
