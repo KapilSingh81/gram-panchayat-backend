@@ -1,5 +1,6 @@
 import express from 'express';
 import { getStateData, createState, updateState, deleteState } from '../controller/stateController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const stateRouter = express.Router();
 
@@ -41,7 +42,7 @@ const stateRouter = express.Router();
  *       404:
  *         description: Country not found
  */
-stateRouter.post('/create', createState);
+stateRouter.post('/create', Auth, createState);
 
 /**
  * @swagger
@@ -61,7 +62,7 @@ stateRouter.post('/create', createState);
  *       400:
  *         description: Invalid country id
  */
-stateRouter.get('/list', getStateData);
+stateRouter.get('/list', Auth, getStateData);
 
 /**
  * @swagger
@@ -100,7 +101,7 @@ stateRouter.get('/list', getStateData);
  *       404:
  *         description: State or country not found
  */
-stateRouter.put('/update/:id', updateState);
+stateRouter.put('/update/:id', Auth, updateState);
 
 /**
  * @swagger
@@ -121,6 +122,6 @@ stateRouter.put('/update/:id', updateState);
  *       404:
  *         description: State not found
  */
-stateRouter.delete('/delete/:id', deleteState);
+stateRouter.delete('/delete/:id', Auth, deleteState);
 
 export default stateRouter;

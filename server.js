@@ -12,6 +12,8 @@ import gramPanchayatRouter from './routes/gramPanchayatRoute.js';
 import villageRouter from './routes/villageRoute.js';
 import roleRouter from './routes/roleRoute.js';
 import userRouter from './routes/userRoutes.js';
+import authRouter from './routes/authRoutes.js';
+import commonRouter from './routes/commonRoutes.js';
 
 
 const app = express();
@@ -29,6 +31,8 @@ app.use('/api/gram-panchayat', gramPanchayatRouter);
 app.use('/api/village', villageRouter);
 app.use('/api/role', roleRouter);
 app.use('/api/user', userRouter);
+app.use('/api/auth', authRouter);
+app.use('/api/common', commonRouter);
 
 dbConnect.sync()
     .then(() => console.log('Database synced'))

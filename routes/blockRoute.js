@@ -1,5 +1,6 @@
 import express from 'express';
 import { getBlockData, createBlock, updateBlock, deleteBlock } from '../controller/blockController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const blockRouter = express.Router();
 
@@ -41,7 +42,7 @@ const blockRouter = express.Router();
  *       404:
  *         description: District not found
  */
-blockRouter.post('/create', createBlock);
+blockRouter.post('/create', Auth, createBlock);
 
 /**
  * @swagger
@@ -61,7 +62,7 @@ blockRouter.post('/create', createBlock);
  *       400:
  *         description: Invalid district id
  */
-blockRouter.get('/list', getBlockData);
+blockRouter.get('/list', Auth, getBlockData);
 
 /**
  * @swagger
@@ -100,7 +101,7 @@ blockRouter.get('/list', getBlockData);
  *       404:
  *         description: Block or district not found
  */
-blockRouter.put('/update/:id', updateBlock);
+blockRouter.put('/update/:id', Auth, updateBlock);
 
 /**
  * @swagger
@@ -121,6 +122,6 @@ blockRouter.put('/update/:id', updateBlock);
  *       404:
  *         description: Block not found
  */
-blockRouter.delete('/delete/:id', deleteBlock);
+blockRouter.delete('/delete/:id', Auth, deleteBlock);
 
 export default blockRouter;

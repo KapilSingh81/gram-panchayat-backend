@@ -1,4 +1,5 @@
 import { DataTypes } from "sequelize";
+import crypto from "crypto";
 
 export const jsonArrayField = (field) => ({
     type: DataTypes.TEXT,
@@ -12,3 +13,5 @@ export const jsonArrayField = (field) => ({
         this.setDataValue(field, JSON.stringify(Array.isArray(value) ? value : []));
     },
 });
+
+export const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");

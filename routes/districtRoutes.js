@@ -1,5 +1,6 @@
 import express from 'express';
 import { getDistrictData, createDistrict, updateDistrict, deleteDistrict } from '../controller/districtController.js';
+import Auth from '../middleware/authMiddleware.js';
 
 const districtRouter = express.Router();
 
@@ -41,7 +42,7 @@ const districtRouter = express.Router();
  *       404:
  *         description: State not found
  */
-districtRouter.post('/create', createDistrict);
+districtRouter.post('/create', Auth, createDistrict);
 
 /**
  * @swagger
@@ -61,7 +62,7 @@ districtRouter.post('/create', createDistrict);
  *       400:
  *         description: Invalid state id
  */
-districtRouter.get('/list', getDistrictData);
+districtRouter.get('/list', Auth, getDistrictData);
 
 /**
  * @swagger
@@ -100,7 +101,7 @@ districtRouter.get('/list', getDistrictData);
  *       404:
  *         description: District or state not found
  */
-districtRouter.put('/update/:id', updateDistrict);
+districtRouter.put('/update/:id', Auth, updateDistrict);
 
 /**
  * @swagger
@@ -121,6 +122,6 @@ districtRouter.put('/update/:id', updateDistrict);
  *       404:
  *         description: District not found
  */
-districtRouter.delete('/delete/:id', deleteDistrict);
+districtRouter.delete('/delete/:id', Auth, deleteDistrict);
 
 export default districtRouter;
