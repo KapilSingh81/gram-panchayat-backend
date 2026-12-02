@@ -1,0 +1,588 @@
+// controller/userController.js
+import fs from "fs";
+import path from "path";
+import { Op, fn, col, where as sqlWhere } from "sequelize";
+import userModel, { SPOC_TYPES, GENDERS } from "../model/userModel.js";
+import { roleModel } from "../model/roleModel.js";
+import stateModel from "../model/stateModel.js";
+import districtModel from "../model/districtModel.js";
+import blockModel from "../model/blockModel.js";
+import gramPanchayatModel from "../model/gramPanchayatModel.js";
+import villageMasterModel from "../model/villageMasterModel.js";
+import ResponseService from "../utils/httpService.js";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^\d{10}$/;
+const AADHAR_REGEX = /^\d{12}$/;
+const MIN_PASSWORD_LENGTH = 8;
+
+// route key -> role name stored in role_master (matched case-insensitively)
+export const ROLE_NAMES = {
+    admin: "Admin",
+    spoc: "SPOC",
+    stakeholder: "Stakeholder",
+    villager: "Villager",
+};
+const isRoleKey = (key) => Object.keys(ROLE_NAMES).includes(key);
+
+/* ------------------------------ helpers ------------------------------ */
+
+const lowerEq = (column, value) => sqlWhere(fn("lower", col(column)), String(value).toLowerCase());
+const isBlank = (v) => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+const parseBool = (v, fallback) => (isBlank(v) ? fallback : v === true || v === "true");
+
+// body value (trimmed) -> else current value -> else null. Omitted keeps current, "" clears.
+const pickText = (body, key, current) => {
+    if (body[key] === undefined) return current?.[key] ?? null;
+    return isBlank(body[key]) ? null : String(body[key]).trim();
+};
+const pickRaw = (body, key, current) => (body[key] === undefined ? current?.[key] : body[key]);
+
+const omitPassword = (user) => {
+    const { password, ...rest } = user.get({ plain: true });
+    return rest;
+};
+
+const toStoredPath = (file) => `/${file.path.replace(/\\/g, "/")}`;
+const removeFile = (stored) => stored && fs.unlink(path.join(process.cwd(), stored), () => { });
+const removeUploaded = (files) =>
+    Object.values(files || {}).flat().forEach((f) => fs.unlink(f.path, () => { }));
+
+const sendFailure = (res, result) =>
+    result.notFound
+        ? ResponseService.notFound(res, result.notFound)
+        : ResponseService.badRequest(res, result.error);
+
+const getRole = (roleKey) =>
+    roleModel.findOne({
+        where: { [Op.and]: [lowerEq("name", ROLE_NAMES[roleKey]), { is_deleted: false }] },
+    });
+
+const requireFields = (body, current, labels) => {
+    const values = {};
+    for (const [key, label] of Object.entries(labels)) {
+        const value = pickText(body, key, current);
+        if (!value) return { error: `${label} is required` };
+        values[key] = value;
+    }
+    return { values };
+};
+
+/* ----------------------- location (state -> village) ----------------------- */
+
+const LEVELS = [
+    { key: "villageId", model: villageMasterModel, parent: "gramPanchayatId", softDelete: true, label: "Village" },
+    { key: "gramPanchayatId", model: gramPanchayatModel, parent: "blockId", softDelete: true, label: "Gram panchayat" },
+    { key: "blockId", model: blockModel, parent: "districtId", label: "Block" },
+    { key: "districtId", model: districtModel, parent: "stateId", label: "District" },
+    { key: "stateId", model: stateModel, parent: null, label: "State" },
+];
+
+// Validates every provided level and walks up to fill/verify its parents.
+const resolveLocation = async (input) => {
+    const ids = {};
+    const records = {};
+    let expected = null;
+
+    for (const level of LEVELS) {
+        let id = input[level.key] || null;
+        if (expected && expected.key === level.key && expected.value) {
+            if (id && id !== expected.value) {
+                return { error: `${level.label} does not match the selected location` };
+            }
+            id = expected.value;
+        }
+        if (!id) {
+            ids[level.key] = null;
+            expected = null;
+            continue;
+        }
+        if (!UUID_REGEX.test(id)) return { error: `Invalid ${level.key}` };
+
+        const record = await level.model.findOne({
+            where: { id, ...(level.softDelete && { is_deleted: false }) },
+        });
+        if (!record) return { notFound: `${level.label} not found` };
+
+        ids[level.key] = id;
+        records[level.key] = record;
+        expected = level.parent ? { key: level.parent, value: record[level.parent] } : null;
+    }
+    return { ids, records };
+};
+
+const locationInput = (body, current, keys) =>
+    Object.fromEntries(keys.map((key) => [key, pickRaw(body, key, current)]));
+
+/* ------------------------- account (common fields) ------------------------- */
+
+const buildAccount = (body, current, opts) => {
+    const { emailRequired, usernameRequired, defaultPasswordFromPhone = false, confirmRequired = true } = opts;
+
+    const phoneNumber = pickText(body, "phoneNumber", current);
+    if (!phoneNumber || !PHONE_REGEX.test(phoneNumber)) return { error: "Phone number must be 10 digits" };
+
+    const email = pickText(body, "email", current);
+    if (!email && emailRequired) return { error: "Email is required" };
+    if (email && !EMAIL_REGEX.test(email)) return { error: "Invalid email" };
+
+    const username = pickText(body, "username", current);
+    if (!username && usernameRequired) return { error: "Username is required" };
+
+    const values = { phoneNumber, email: email ? email.toLowerCase() : null, username };
+
+    if (!isBlank(body.password)) {
+        const password = String(body.password);
+        if (password.length < MIN_PASSWORD_LENGTH) {
+            return { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` };
+        }
+        if (confirmRequired && password !== body.confirmPassword) {
+            return { error: "Password and confirm password do not match" };
+        }
+        values.password = password;
+    } else if (!current) {
+        if (!defaultPasswordFromPhone) return { error: "Password is required" };
+        values.password = phoneNumber;
+    }
+    return { values };
+};
+
+/* --------------------------- role payload builders --------------------------- */
+// Each returns { error | notFound } or { values, records?, manualCode? }
+
+const buildAdmin = async (body, current) => {
+    const account = buildAccount(body, current, { emailRequired: true, usernameRequired: false });
+    if (account.error) return account;
+    const named = requireFields(body, current, { fullName: "Full name" });
+    if (named.error) return named;
+    return { values: { ...named.values, ...account.values } };
+};
+
+const buildSpoc = async (body, current) => {
+    const account = buildAccount(body, current, { emailRequired: true, usernameRequired: true });
+    if (account.error) return account;
+    const named = requireFields(body, current, { fullName: "Full name" });
+    if (named.error) return named;
+
+    const spocType = pickRaw(body, "spocType", current);
+    if (!SPOC_TYPES.includes(spocType)) return { error: `spocType must be one of ${SPOC_TYPES.join(", ")}` };
+
+    const loc = await resolveLocation(
+        locationInput(body, current, ["stateId", "districtId", "blockId", "gramPanchayatId"])
+    );
+    if (!loc.ids) return loc;
+    if (!loc.ids.gramPanchayatId) return { error: "Gram panchayat id is required" };
+
+    const rawVillages = pickRaw(body, "villageIds", current);
+    if (!Array.isArray(rawVillages) || rawVillages.length === 0) return { error: "Select at least one village" };
+    if (rawVillages.some((id) => typeof id !== "string" || !UUID_REGEX.test(id))) {
+        return { error: "villageIds must be an array of valid village ids" };
+    }
+    const villageIds = [...new Set(rawVillages)];
+    if (spocType === "SINGLE" && villageIds.length !== 1) {
+        return { error: "Single village SPOC must have exactly one village" };
+    }
+    const count = await villageMasterModel.count({
+        where: { id: villageIds, gramPanchayatId: loc.ids.gramPanchayatId, is_deleted: false },
+    });
+    if (count !== villageIds.length) {
+        return { error: "One or more villages are invalid or do not belong to the selected gram panchayat" };
+    }
+
+    return {
+        values: {
+            ...named.values,
+            ...account.values,
+            spocType,
+            stateId: loc.ids.stateId,
+            districtId: loc.ids.districtId,
+            blockId: loc.ids.blockId,
+            gramPanchayatId: loc.ids.gramPanchayatId,
+            villageIds,
+        },
+    };
+};
+
+const buildStakeholder = async (body, current) => {
+    const account = buildAccount(body, current, { emailRequired: true, usernameRequired: true });
+    if (account.error) return account;
+    const required = requireFields(body, current, {
+        fullName: "Full name",
+        organization: "Organization",
+        designation: "Designation",
+    });
+    if (required.error) return required;
+
+    // Area of interest: state and district are optional
+    const loc = await resolveLocation(locationInput(body, current, ["stateId", "districtId"]));
+    if (!loc.ids) return loc;
+
+    return {
+        values: {
+            ...required.values,
+            ...account.values,
+            stateId: loc.ids.stateId,
+            districtId: loc.ids.districtId,
+        },
+    };
+};
+
+const calcAge = (dob) => {
+    const today = new Date();
+    let age = today.getUTCFullYear() - dob.getUTCFullYear();
+    const m = today.getUTCMonth() - dob.getUTCMonth();
+    if (m < 0 || (m === 0 && today.getUTCDate() < dob.getUTCDate())) age--;
+    return age;
+};
+
+const buildVillager = async (body, current, files) => {
+    const account = buildAccount(body, current, {
+        emailRequired: false,
+        usernameRequired: false,
+        defaultPasswordFromPhone: true,
+        confirmRequired: false,
+    });
+    if (account.error) return account;
+
+    const required = requireFields(body, current, {
+        firstName: "First name",
+        lastName: "Last name",
+        fatherHusbandName: "Father/Husband name",
+        category: "Category",
+        aadharNumber: "Aadhar number",
+    });
+    if (required.error) return required;
+    if (!AADHAR_REGEX.test(required.values.aadharNumber)) return { error: "Aadhar number must be 12 digits" };
+
+    const gender = String(pickRaw(body, "gender", current) ?? "").toUpperCase();
+    if (!GENDERS.includes(gender)) return { error: `Gender must be one of ${GENDERS.join(", ")}` };
+
+    // Date of birth (calculates age) or manual age
+    const dobText = pickText(body, "dateOfBirth", current);
+    let dateOfBirth = null;
+    let age = null;
+    if (dobText) {
+        const dob = new Date(`${dobText}T00:00:00Z`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dobText) || Number.isNaN(dob.getTime()) || dob.toISOString().slice(0, 10) !== dobText) {
+            return { error: "Date of birth must be a valid YYYY-MM-DD date" };
+        }
+        if (dob > new Date()) return { error: "Date of birth cannot be in the future" };
+        dateOfBirth = dobText;
+        age = calcAge(dob);
+    } else {
+        const rawAge = pickRaw(body, "age", current);
+        if (!isBlank(rawAge)) {
+            age = Number(rawAge);
+            if (!Number.isInteger(age) || age < 0 || age > 130) return { error: "Age must be a whole number between 0 and 130" };
+        }
+    }
+
+    // Full location is required to build the villager ID
+    const loc = await resolveLocation(
+        locationInput(body, current, ["stateId", "districtId", "blockId", "gramPanchayatId", "villageId"])
+    );
+    if (!loc.ids) return loc;
+    if (LEVELS.some((l) => !loc.ids[l.key])) return { error: "State, district, block, gram panchayat and village are required" };
+
+    // Villager ID format
+    const idFormat = String(body.villagerIdFormat || "AUTO").toUpperCase();
+    if (!["AUTO", "MANUAL"].includes(idFormat)) return { error: "villagerIdFormat must be AUTO or MANUAL" };
+    let manualCode = null;
+    if (idFormat === "MANUAL") {
+        manualCode = pickText(body, "villagerCode", null);
+        if (!manualCode) return { error: "Villager ID is required for manual format" };
+    }
+
+    // Files
+    const photo = files?.photograph?.[0];
+    const doc = files?.documentFile?.[0];
+    const photograph = photo ? toStoredPath(photo) : current?.photograph ?? null;
+    const documentFile = doc ? toStoredPath(doc) : current?.documentFile ?? null;
+    const documentType = pickText(body, "documentType", current);
+    if (documentFile && !documentType) return { error: "Document type is required when a document is uploaded" };
+
+    return {
+        records: loc.records,
+        manualCode,
+        values: {
+            ...required.values,
+            ...account.values,
+            fullName: `${required.values.firstName} ${required.values.lastName}`,
+            gender,
+            dateOfBirth,
+            age,
+            religion: pickText(body, "religion", current),
+            caste: pickText(body, "caste", current),
+            voterId: pickText(body, "voterId", current),
+            address: pickText(body, "address", current),
+            khasraNumber: pickText(body, "khasraNumber", current),
+            documentType,
+            photograph,
+            documentFile,
+            ...loc.ids,
+        },
+    };
+};
+
+const BUILDERS = {
+    admin: buildAdmin,
+    spoc: buildSpoc,
+    stakeholder: buildStakeholder,
+    villager: buildVillager,
+};
+
+/* ------------------------- duplicates & villager ID ------------------------- */
+
+const findDuplicate = async (values, excludeId) => {
+    const base = { is_deleted: false, ...(excludeId && { id: { [Op.ne]: excludeId } }) };
+    const tests = [
+        values.email && [lowerEq("email", values.email), "Email already exist"],
+        values.username && [lowerEq("username", values.username), "Username already exist"],
+        values.aadharNumber && [{ aadharNumber: values.aadharNumber }, "Aadhar number already exist"],
+        values.villagerCode && [{ villagerCode: values.villagerCode }, "Villager ID already exist"],
+    ].filter(Boolean);
+
+    for (const [condition, message] of tests) {
+        const found = await userModel.findOne({ where: { [Op.and]: [condition, base] }, attributes: ["id"] });
+        if (found) return message;
+    }
+    return null;
+};
+
+// 1-based position of a record among its siblings, by creation order
+const position = (model, record, parentField) => {
+    const created = record.getDataValue("createdAt");
+    return model.count({
+        where: {
+            ...(parentField && { [parentField]: record[parentField] }),
+            [Op.or]: [
+                { createdAt: { [Op.lt]: created } },
+                { createdAt: created, id: { [Op.lte]: record.id } },
+            ],
+        },
+    });
+};
+
+// S{state}D{district}B{block}G{gram panchayat}V{village}-{serial}, e.g. S1D1B1G1V1-0001
+const generateVillagerCode = async (records) => {
+    const [s, d, b, g, v] = await Promise.all([
+        position(stateModel, records.stateId, null),
+        position(districtModel, records.districtId, "stateId"),
+        position(blockModel, records.blockId, "districtId"),
+        position(gramPanchayatModel, records.gramPanchayatId, "blockId"),
+        position(villageMasterModel, records.villageId, "gramPanchayatId"),
+    ]);
+    // Counts soft-deleted villagers too, so a code is never reused
+    const serial = (await userModel.count({
+        where: { villageId: records.villageId.id, villagerCode: { [Op.ne]: null } },
+    })) + 1;
+    return `S${s}D${d}B${b}G${g}V${v}-${String(serial).padStart(4, "0")}`;
+};
+
+/* --------------------------------- reads --------------------------------- */
+
+const READ_INCLUDE = [
+    { model: roleModel, as: "role", attributes: ["id", "name"] },
+    { model: stateModel, as: "state" },
+    { model: districtModel, as: "district" },
+    { model: blockModel, as: "block" },
+    { model: gramPanchayatModel, as: "gramPanchayat", attributes: ["id", "name"] },
+    { model: villageMasterModel, as: "village", attributes: ["id", "name"] },
+];
+
+// Adds `villages: [{id, name}]` to SPOC rows
+const attachVillages = async (users) => {
+    const plain = users.map((u) => u.get({ plain: true }));
+    const allIds = [...new Set(plain.flatMap((u) => u.villageIds || []))];
+    const villages = allIds.length
+        ? await villageMasterModel.findAll({ where: { id: allIds, is_deleted: false }, attributes: ["id", "name"] })
+        : [];
+    const byId = new Map(villages.map((v) => [v.id, { id: v.id, name: v.name }]));
+    return plain.map((u) =>
+        (u.villageIds || []).length
+            ? { ...u, villages: u.villageIds.map((id) => byId.get(id)).filter(Boolean) }
+            : u
+    );
+};
+
+export const listUsers = async (req, res) => {
+    try {
+        const where = { is_deleted: false };
+
+        const roleKey = req.query.role ? String(req.query.role).toLowerCase() : null;
+        if (roleKey) {
+            if (!isRoleKey(roleKey)) return ResponseService.badRequest(res, "Invalid role");
+            const role = await getRole(roleKey);
+            if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
+            where.roleId = role.id;
+        }
+
+        for (const key of ["stateId", "districtId", "blockId", "gramPanchayatId"]) {
+            if (req.query[key]) {
+                if (!UUID_REGEX.test(req.query[key])) return ResponseService.badRequest(res, `Invalid ${key}`);
+                where[key] = req.query[key];
+            }
+        }
+
+        if (req.query.villageId) {
+            const { villageId } = req.query;
+            if (!UUID_REGEX.test(villageId)) return ResponseService.badRequest(res, "Invalid villageId");
+            const asSpoc = { villageIds: { [Op.contains]: [villageId] } };
+            const asVillager = { villageId };
+            if (roleKey === "spoc") Object.assign(where, asSpoc);
+            else if (roleKey) Object.assign(where, asVillager);
+            else where[Op.or] = [asSpoc, asVillager]; 
+        }
+
+        if (req.query.spocType) {
+            if (!SPOC_TYPES.includes(req.query.spocType)) return ResponseService.badRequest(res, "Invalid spoc type");
+            where.spocType = req.query.spocType;
+        }
+
+        const users = await userModel.findAll({ where, include: READ_INCLUDE, order: [["fullName", "ASC"]] });
+        return ResponseService.success(res, "Success", await attachVillages(users));
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    }
+};
+
+export const getUserByRole = async (req, res) => {
+    try {
+        const roleKey = String(req.params.role || "").toLowerCase();
+        if (!isRoleKey(roleKey)) return ResponseService.badRequest(res, "Invalid role");
+        const { id } = req.params;
+        if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
+
+        const role = await getRole(roleKey);
+        if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
+
+        const user = await userModel.findOne({
+            where: { id, roleId: role.id, is_deleted: false },
+            include: READ_INCLUDE,
+        });
+        if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
+
+        const data = roleKey === "spoc" ? (await attachVillages([user]))[0] : user;
+        return ResponseService.success(res, "Success", data);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    }
+};
+
+/* --------------------------------- writes --------------------------------- */
+
+export const createUserByRole = (roleKey) => async (req, res) => {
+    let saved = false;
+    try {
+        const role = await getRole(roleKey);
+        if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
+
+        const built = await BUILDERS[roleKey](req.body, null, req.files);
+        if (!built.values) return sendFailure(res, built);
+
+        const values = { ...built.values };
+        if (built.manualCode) values.villagerCode = built.manualCode;
+
+        const duplicate = await findDuplicate(values);
+        if (duplicate) return ResponseService.badRequest(res, duplicate);
+
+        const autoCode = roleKey === "villager" && !built.manualCode;
+        let user;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (autoCode) values.villagerCode = await generateVillagerCode(built.records);
+            try {
+                user = await userModel.create({
+                    ...values,
+                    roleId: role.id,
+                    status: parseBool(req.body.status, true),
+                });
+                break;
+            } catch (err) {
+                const retry = autoCode && err.name === "SequelizeUniqueConstraintError" && attempt < 2;
+                if (!retry) throw err;
+            }
+        }
+
+        saved = true;
+        return ResponseService.created(res, omitPassword(user), `${ROLE_NAMES[roleKey]} created successfully`);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    } finally {
+        if (!saved) removeUploaded(req.files);
+    }
+};
+
+export const updateUserByRole = (roleKey) => async (req, res) => {
+    let saved = false;
+    try {
+        const { id } = req.params;
+        if (!id) return ResponseService.badRequest(res, "User id is required");
+        if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
+
+        const role = await getRole(roleKey);
+        if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
+
+        const user = await userModel.findOne({ where: { id, roleId: role.id, is_deleted: false } });
+        if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
+
+        const current = user.get({ plain: true });
+        const built = await BUILDERS[roleKey](req.body, current, req.files);
+        if (!built.values) return sendFailure(res, built);
+
+        const values = { ...built.values };
+        if (built.manualCode) values.villagerCode = built.manualCode;
+
+        const duplicate = await findDuplicate(values, id);
+        if (duplicate) return ResponseService.badRequest(res, duplicate);
+
+        await user.update({ ...values, status: parseBool(req.body.status, user.status) });
+        saved = true;
+
+        // Drop files that were replaced by new uploads
+        if (roleKey === "villager") {
+            if (current.photograph && current.photograph !== values.photograph) removeFile(current.photograph);
+            if (current.documentFile && current.documentFile !== values.documentFile) removeFile(current.documentFile);
+        }
+        return ResponseService.success(res, `${ROLE_NAMES[roleKey]} updated successfully`, omitPassword(user));
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    } finally {
+        if (!saved) removeUploaded(req.files);
+    }
+};
+
+export const deleteUserByRole = async (req, res) => {
+    try {
+        const roleKey = String(req.params.role || "").toLowerCase();
+        if (!isRoleKey(roleKey)) return ResponseService.badRequest(res, "Invalid role");
+        const { id } = req.params;
+        if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
+
+        const role = await getRole(roleKey);
+        if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
+
+        const user = await userModel.findOne({ where: { id, roleId: role.id, is_deleted: false } });
+        if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
+
+        await user.update({ is_deleted: true });
+        return ResponseService.success(res, `${ROLE_NAMES[roleKey]} deleted successfully`);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    }
+};
+
+export const createAdmin = createUserByRole("admin");
+export const createSpoc = createUserByRole("spoc");
+export const createStakeholder = createUserByRole("stakeholder");
+export const createVillager = createUserByRole("villager");
+
+export const updateAdmin = updateUserByRole("admin");
+export const updateSpoc = updateUserByRole("spoc");
+export const updateStakeholder = updateUserByRole("stakeholder");
+export const updateVillager = updateUserByRole("villager");

@@ -2,6 +2,7 @@ import { DataTypes } from "sequelize";
 import { dbConnect } from "../config/db.config.js";
 import { toIST } from "../utils/dateFormate.js";
 import gramPanchayatModel from "./gramPanchayatModel.js";
+import { jsonArrayField } from "../utils/helper.js";
 
 const villageMasterModel = dbConnect.define("village_master", {
     id: {
@@ -43,6 +44,28 @@ const villageMasterModel = dbConnect.define("village_master", {
         allowNull: false,
         defaultValue: 0,
     },
+    primarySchool: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+    },
+    secondarySchool: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+    },
+    totalRoads: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+    },
+    totalShops: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+    },
+    crops: jsonArrayField("crops"),         
+    diseases: jsonArrayField("diseases"),   
     status: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
