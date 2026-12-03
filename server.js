@@ -14,6 +14,7 @@ import roleRouter from './routes/roleRoute.js';
 import userRouter from './routes/userRoutes.js';
 import authRouter from './routes/authRoutes.js';
 import commonRouter from './routes/commonRoutes.js';
+import dashboardRouter from './routes/dashboardRoutes.js';
 
 
 const app = express();
@@ -33,6 +34,7 @@ app.use('/api/role', roleRouter);
 app.use('/api/user', userRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/common', commonRouter);
+app.use('/api/dashboard', dashboardRouter);
 
 dbConnect.sync()
     .then(() => console.log('Database synced'))
