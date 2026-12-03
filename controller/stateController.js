@@ -17,7 +17,7 @@ export const getStateData = async (req, res) => {
             where.countryId = countryId;
         }
 
-        const states = await stateModel.findAll({
+        const states = await stateModel.scope("withGeojson").findAll({
             where,
             include: [{
                 model: countryModel,

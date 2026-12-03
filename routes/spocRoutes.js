@@ -24,7 +24,7 @@ const spocRouter = express.Router();
  *         application/json:
  *           schema:
  *             type: object
- *             required: [username, email, password, confirmPassword, fullName, phoneNumber, spocType, gramPanchayatId, villageIds]
+ *             required: [username, email, password, confirmPassword, fullName, phoneNumber, spocType, villageIds]
  *             properties:
  *               username:
  *                 type: string
@@ -66,7 +66,7 @@ const spocRouter = express.Router();
  *                 format: uuid
  *               villageIds:
  *                 type: array
- *                 description: Exactly one id for SINGLE, one or more for MULTIPLE. Must belong to gramPanchayatId.
+ *                 description: Exactly one id for SINGLE, one or more for MULTIPLE. Must belong to gramPanchayatId (or blockId).
  *                 items:
  *                   type: string
  *                   format: uuid
@@ -90,6 +90,11 @@ spocRouter.post('/create', Auth, createSpoc);
  *     summary: Get SPOCs with area names and village details
  *     tags: [SPOC]
  *     parameters:
+ *       - in: query
+ *         name: blockId
+ *         schema:
+ *           type: string
+ *           format: uuid
  *       - in: query
  *         name: gramPanchayatId
  *         schema:

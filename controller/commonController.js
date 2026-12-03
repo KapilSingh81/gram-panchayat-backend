@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import countryModel from "../model/countryModel.js";
 import stateModel from "../model/stateModel.js";
 import districtModel from "../model/districtModel.js";
@@ -97,13 +98,40 @@ export const getGramPanchayatDdl = createDdlHandler({
     parentLabel: "block",
 });
 
-export const getVillageDdl = createDdlHandler({
-    model: villageMasterModel,
-    attributes: ["id", "name", "gramPanchayatId"],
-    orderField: "name",
-    parentKey: "gramPanchayatId",
-    parentLabel: "gram panchayat",
-});
+export const getVillageDdl = async (req, res) => {
+    try {
+        const { blockId, gramPanchayatId } = req.query;
+        const where = { status: true, is_deleted: false };
+
+        if (blockId) {
+            if (!UUID_REGEX.test(String(blockId).trim())) {
+                return ResponseService.badRequest(res, "Invalid block id");
+            }
+            const cleanBlockId = String(blockId).trim();
+            where[Op.or] = [{ blockId: cleanBlockId }, { "$gramPanchayat.blockId$": cleanBlockId }];
+        }
+
+        if (gramPanchayatId) {
+            if (!UUID_REGEX.test(String(gramPanchayatId).trim())) {
+                return ResponseService.badRequest(res, "Invalid gram panchayat id");
+            }
+            where.gramPanchayatId = String(gramPanchayatId).trim();
+        }
+
+        const list = await villageMasterModel.findAll({
+            where,
+            attributes: ["id", "name", "blockId", "gramPanchayatId"],
+            include: blockId
+                ? [{ model: gramPanchayatModel, as: "gramPanchayat", attributes: [], required: false }]
+                : [],
+            order: [["name", "ASC"]],
+        });
+        return ResponseService.success(res, "Success", list);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    }
+};
 
 export const getRoleDdl = createDdlHandler({
     model: roleModel,

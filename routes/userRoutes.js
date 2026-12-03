@@ -47,7 +47,7 @@ const userRouter = express.Router();
  *         gramPanchayatId: { type: string, format: uuid }
  *         villageIds:
  *           type: array
- *           description: Exactly one id for SINGLE, one or more for MULTIPLE. Must belong to gramPanchayatId.
+ *           description: Exactly one id for SINGLE, one or more for MULTIPLE. Must belong to gramPanchayatId (or blockId).
  *           items: { type: string, format: uuid }
  *         status: { type: boolean }
  *     StakeholderFields:
@@ -153,7 +153,7 @@ userRouter.put('/admin/update/:id',  updateAdmin);
  *             allOf:
  *               - $ref: '#/components/schemas/SpocFields'
  *               - type: object
- *                 required: [fullName, email, username, password, confirmPassword, phoneNumber, spocType, gramPanchayatId, villageIds]
+ *                 required: [fullName, email, username, password, confirmPassword, phoneNumber, spocType, villageIds]
  *     responses:
  *       201: { description: SPOC created successfully }
  *       400: { description: Validation error, duplicate, or invalid villages }
@@ -239,7 +239,7 @@ userRouter.put('/stakeholder/update/:id', Auth, updateStakeholder);
  *             allOf:
  *               - $ref: '#/components/schemas/VillagerFields'
  *               - type: object
- *                 required: [firstName, lastName, fatherHusbandName, gender, category, aadharNumber, phoneNumber, stateId, districtId, blockId, gramPanchayatId, villageId]
+ *                 required: [firstName, lastName, fatherHusbandName, gender, category, aadharNumber, phoneNumber, stateId, districtId, blockId, villageId]
  *     responses:
  *       201: { description: Villager created successfully }
  *       400: { description: Validation error, duplicate, or invalid file }

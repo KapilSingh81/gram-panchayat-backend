@@ -17,7 +17,7 @@ export const getDistrictData = async (req, res) => {
             where.stateId = stateId;
         }
 
-        const districts = await districtModel.findAll({
+        const districts = await districtModel.scope("withGeojson").findAll({
             where,
             include: [{
                 model: stateModel,

@@ -96,7 +96,9 @@ const resolveLocation = async (input) => {
         }
         if (!id) {
             ids[level.key] = null;
-            expected = null;
+            if (!expected || expected.key === level.key) {
+                expected = null;
+            }
             continue;
         }
         if (!UUID_REGEX.test(id)) return { error: `Invalid ${level.key}` };
@@ -108,7 +110,19 @@ const resolveLocation = async (input) => {
 
         ids[level.key] = id;
         records[level.key] = record;
-        expected = level.parent ? { key: level.parent, value: record[level.parent] } : null;
+
+        if (level.key === "villageId") {
+            if (record.gramPanchayatId) {
+                expected = { key: "gramPanchayatId", value: record.gramPanchayatId };
+            } else {
+                if (input.gramPanchayatId) {
+                    return { error: "Gram panchayat does not match the selected location" };
+                }
+                expected = { key: "blockId", value: record.blockId };
+            }
+        } else {
+            expected = level.parent ? { key: level.parent, value: record[level.parent] } : null;
+        }
     }
     return { ids, records };
 };
@@ -176,7 +190,9 @@ const buildSpoc = async (body, current) => {
         locationInput(body, current, ["stateId", "districtId", "blockId", "gramPanchayatId"])
     );
     if (!loc.ids) return loc;
-    if (!loc.ids.gramPanchayatId) return { error: "Gram panchayat id is required" };
+    if (!loc.ids.blockId && !loc.ids.gramPanchayatId) {
+        return { error: "Block id or gram panchayat id is required" };
+    }
 
     const rawVillages = pickRaw(body, "villageIds", current);
     if (!Array.isArray(rawVillages) || rawVillages.length === 0) return { error: "Select at least one village" };
@@ -188,10 +204,23 @@ const buildSpoc = async (body, current) => {
         return { error: "Single village SPOC must have exactly one village" };
     }
     const count = await villageMasterModel.count({
-        where: { id: villageIds, gramPanchayatId: loc.ids.gramPanchayatId, is_deleted: false },
+        where: loc.ids.gramPanchayatId
+            ? { id: villageIds, gramPanchayatId: loc.ids.gramPanchayatId, is_deleted: false }
+            : {
+                  id: villageIds,
+                  is_deleted: false,
+                  [Op.or]: [{ blockId: loc.ids.blockId }, { "$gramPanchayat.blockId$": loc.ids.blockId }],
+              },
+        include: loc.ids.gramPanchayatId
+            ? []
+            : [{ model: gramPanchayatModel, as: "gramPanchayat", attributes: [], required: false }],
     });
     if (count !== villageIds.length) {
-        return { error: "One or more villages are invalid or do not belong to the selected gram panchayat" };
+        return {
+            error: loc.ids.gramPanchayatId
+                ? "One or more villages are invalid or do not belong to the selected gram panchayat"
+                : "One or more villages are invalid or do not belong to the selected block",
+        };
     }
 
     return {
@@ -287,12 +316,14 @@ const buildVillager = async (body, current, files) => {
         }
     }
 
-    // Full location is required to build the villager ID
+    // Location is required (gramPanchayatId is optional for block-wise villages)
     const loc = await resolveLocation(
         locationInput(body, current, ["stateId", "districtId", "blockId", "gramPanchayatId", "villageId"])
     );
     if (!loc.ids) return loc;
-    if (LEVELS.some((l) => !loc.ids[l.key])) return { error: "State, district, block, gram panchayat and village are required" };
+    if (["stateId", "districtId", "blockId", "villageId"].some((k) => !loc.ids[k])) {
+        return { error: "State, district, block and village are required" };
+    }
 
     // Villager ID format
     const idFormat = String(body.villagerIdFormat || "AUTO").toUpperCase();
@@ -379,8 +410,12 @@ const generateVillagerCode = async (records) => {
         position(stateModel, records.stateId, null),
         position(districtModel, records.districtId, "stateId"),
         position(blockModel, records.blockId, "districtId"),
-        position(gramPanchayatModel, records.gramPanchayatId, "blockId"),
-        position(villageMasterModel, records.villageId, "gramPanchayatId"),
+        records.gramPanchayatId
+            ? position(gramPanchayatModel, records.gramPanchayatId, "blockId")
+            : Promise.resolve(0),
+        records.gramPanchayatId
+            ? position(villageMasterModel, records.villageId, "gramPanchayatId")
+            : position(villageMasterModel, records.villageId, "blockId"),
     ]);
     // Counts soft-deleted villagers too, so a code is never reused
     const serial = (await userModel.count({

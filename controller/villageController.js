@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import villageMasterModel from "../model/villageMasterModel.js";
+import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import ResponseService from "../utils/httpService.js";
 
@@ -68,10 +69,56 @@ const parseVillageFields = (body, current = {}) => {
     return { values };
 };
 
+// Resolves blockId and gramPanchayatId; requires at least one and keeps them consistent.
+const resolveVillageParents = async (body, current = null) => {
+    const hasBlock = body.blockId !== undefined;
+    const hasGp = body.gramPanchayatId !== undefined;
+
+    let gramPanchayatId = hasGp ? (body.gramPanchayatId || null) : (current?.gramPanchayatId ?? null);
+    let blockId = hasBlock
+        ? (body.blockId || null)
+        : (current && hasGp ? null : (current?.blockId ?? null));
+
+    if (!blockId && !gramPanchayatId) {
+        return { error: 'Block id or gram panchayat id is required' };
+    }
+    if (blockId && !UUID_REGEX.test(blockId)) {
+        return { error: 'Invalid block id' };
+    }
+    if (gramPanchayatId && !UUID_REGEX.test(gramPanchayatId)) {
+        return { error: 'Invalid gram panchayat id' };
+    }
+
+    if (blockId) {
+        const block = await blockModel.findOne({ where: { id: blockId, is_deleted: false } });
+        if (!block) return { notFound: 'Block not found' };
+    }
+
+    if (gramPanchayatId) {
+        const gramPanchayat = await gramPanchayatModel.findOne({
+            where: { id: gramPanchayatId, is_deleted: false },
+        });
+        if (!gramPanchayat) return { notFound: 'Gram panchayat not found' };
+        if (blockId && gramPanchayat.blockId !== blockId) {
+            return { error: 'Gram panchayat does not belong to the selected block' };
+        }
+        if (!blockId) blockId = gramPanchayat.blockId;
+    }
+
+    return { blockId, gramPanchayatId };
+};
+
 export const getVillageData = async (req, res) => {
     try {
-        const { gramPanchayatId } = req.query;
+        const { blockId, gramPanchayatId } = req.query;
         const where = { is_deleted: false };
+
+        if (blockId) {
+            if (!UUID_REGEX.test(blockId)) {
+                return ResponseService.badRequest(res, 'Invalid block id');
+            }
+            where[Op.or] = [{ blockId }, { '$gramPanchayat.blockId$': blockId }];
+        }
 
         if (gramPanchayatId) {
             if (!UUID_REGEX.test(gramPanchayatId)) {
@@ -80,13 +127,20 @@ export const getVillageData = async (req, res) => {
             where.gramPanchayatId = gramPanchayatId;
         }
 
-        const villages = await villageMasterModel.findAll({
+        const villages = await villageMasterModel.scope("withGeojson").findAll({
             where,
-            include: [{
-                model: gramPanchayatModel,
-                as: 'gramPanchayat',
-                attributes: ['id', 'name', 'blockId'],
-            }],
+            include: [
+                {
+                    model: blockModel,
+                    as: 'block',
+                    attributes: ['id', 'name', 'districtId'],
+                },
+                {
+                    model: gramPanchayatModel,
+                    as: 'gramPanchayat',
+                    attributes: ['id', 'name', 'blockId'],
+                },
+            ],
             order: [['name', 'ASC']],
         });
         return ResponseService.success(res, 'Success', villages);
@@ -98,26 +152,30 @@ export const getVillageData = async (req, res) => {
 
 export const createVillage = async (req, res) => {
     try {
-        const { gramPanchayatId, name, status } = req.body;
-
-        if (!gramPanchayatId) return ResponseService.badRequest(res, 'Gram panchayat id is required');
-        if (!UUID_REGEX.test(gramPanchayatId)) return ResponseService.badRequest(res, 'Invalid gram panchayat id');
+        const { name, status } = req.body;
         if (!name || !name.trim()) return ResponseService.badRequest(res, 'Village name is required');
+
+        const parents = await resolveVillageParents(req.body);
+        if (parents.error) return ResponseService.badRequest(res, parents.error);
+        if (parents.notFound) return ResponseService.notFound(res, parents.notFound);
 
         const { error, values } = parseVillageFields(req.body);
         if (error) return ResponseService.badRequest(res, error);
 
-        const gramPanchayat = await gramPanchayatModel.findOne({
-            where: { id: gramPanchayatId, is_deleted: false },
-        });
-        if (!gramPanchayat) return ResponseService.notFound(res, 'Gram panchayat not found');
-
+        const { blockId, gramPanchayatId } = parents;
+        const scope = gramPanchayatId ? { gramPanchayatId } : { blockId, gramPanchayatId: null };
         const check = await villageMasterModel.findOne({
-            where: { gramPanchayatId, name: { [Op.iLike]: name.trim() }, is_deleted: false },
+            where: { ...scope, name: { [Op.iLike]: name.trim() }, is_deleted: false },
         });
-        if (check) return ResponseService.badRequest(res, 'Village already exist in this gram panchayat');
+        if (check) {
+            return ResponseService.badRequest(
+                res,
+                gramPanchayatId ? 'Village already exist in this gram panchayat' : 'Village already exist in this block'
+            );
+        }
 
         const village = await villageMasterModel.create({
+            blockId,
             gramPanchayatId,
             name: name.trim(),
             ...values,
@@ -145,29 +203,29 @@ export const updateVillage = async (req, res) => {
         const { error, values } = parseVillageFields(req.body, village.get());
         if (error) return ResponseService.badRequest(res, error);
 
-        const gramPanchayatId = req.body.gramPanchayatId === undefined
-            ? village.gramPanchayatId
-            : req.body.gramPanchayatId;
-        if (!UUID_REGEX.test(gramPanchayatId)) return ResponseService.badRequest(res, 'Invalid gram panchayat id');
+        const parents = await resolveVillageParents(req.body, village);
+        if (parents.error) return ResponseService.badRequest(res, parents.error);
+        if (parents.notFound) return ResponseService.notFound(res, parents.notFound);
 
-        if (gramPanchayatId !== village.gramPanchayatId) {
-            const gramPanchayat = await gramPanchayatModel.findOne({
-                where: { id: gramPanchayatId, is_deleted: false },
-            });
-            if (!gramPanchayat) return ResponseService.notFound(res, 'Gram panchayat not found');
-        }
-
+        const { blockId, gramPanchayatId } = parents;
+        const scope = gramPanchayatId ? { gramPanchayatId } : { blockId, gramPanchayatId: null };
         const duplicate = await villageMasterModel.findOne({
             where: {
-                gramPanchayatId,
+                ...scope,
                 name: { [Op.iLike]: name.trim() },
                 is_deleted: false,
                 id: { [Op.ne]: id },
             },
         });
-        if (duplicate) return ResponseService.badRequest(res, 'Village already exist in this gram panchayat');
+        if (duplicate) {
+            return ResponseService.badRequest(
+                res,
+                gramPanchayatId ? 'Village already exist in this gram panchayat' : 'Village already exist in this block'
+            );
+        }
 
         await village.update({
+            blockId,
             gramPanchayatId,
             name: name.trim(),
             ...values,

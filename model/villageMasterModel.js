@@ -1,6 +1,7 @@
 import { DataTypes } from "sequelize";
 import { dbConnect } from "../config/db.config.js";
 import { toIST } from "../utils/dateFormate.js";
+import blockModel from "./blockModel.js";
 import gramPanchayatModel from "./gramPanchayatModel.js";
 import { jsonArrayField } from "../utils/helper.js";
 
@@ -15,9 +16,13 @@ const villageMasterModel = dbConnect.define("village_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
+    blockId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+    },
     gramPanchayatId: {
         type: DataTypes.UUID,
-        allowNull: false,
+        allowNull: true,
     },
     femalePopulation: {
         type: DataTypes.INTEGER,
@@ -66,6 +71,10 @@ const villageMasterModel = dbConnect.define("village_master", {
     },
     crops: jsonArrayField("crops"),         
     diseases: jsonArrayField("diseases"),   
+    geojson: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+    },
     status: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
@@ -91,7 +100,19 @@ const villageMasterModel = dbConnect.define("village_master", {
 {
     tableName: "village_master",
     timestamps: true,
+    defaultScope: { attributes: { exclude: ["geojson"] } },
+    scopes: { withGeojson: {} },
+    validate: {
+        requireBlockOrGramPanchayat() {
+            if (!this.blockId && !this.gramPanchayatId) {
+                throw new Error("Either blockId or gramPanchayatId is required");
+            }
+        },
+    },
 });
+
+villageMasterModel.belongsTo(blockModel, { foreignKey: "blockId", as: "block" });
+blockModel.hasMany(villageMasterModel, { foreignKey: "blockId", as: "villages" });
 
 villageMasterModel.belongsTo(gramPanchayatModel, { foreignKey: "gramPanchayatId", as: "gramPanchayat" });
 gramPanchayatModel.hasMany(villageMasterModel, { foreignKey: "gramPanchayatId", as: "villages" });

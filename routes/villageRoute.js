@@ -8,14 +8,14 @@ const villageRouter = express.Router();
  * @swagger
  * tags:
  *   name: Village
- *   description: Village master APIs (gram panchayat wise)
+ *   description: Village master APIs (block or gram panchayat wise)
  */
 
 /**
  * @swagger
  * /api/village/create:
  *   post:
- *     summary: Create a village
+ *     summary: Create a village (under a block or gram panchayat; at least one is required)
  *     tags: [Village]
  *     requestBody:
  *       required: true
@@ -23,11 +23,16 @@ const villageRouter = express.Router();
  *         application/json:
  *           schema:
  *             type: object
- *             required: [gramPanchayatId, name]
+ *             required: [name]
  *             properties:
+ *               blockId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Required if gramPanchayatId is not provided
  *               gramPanchayatId:
  *                 type: string
  *                 format: uuid
+ *                 description: Required if blockId is not provided
  *               name:
  *                 type: string
  *                 example: Shela
@@ -79,7 +84,7 @@ const villageRouter = express.Router();
  *       400:
  *         description: Validation error or village already exists
  *       404:
- *         description: Gram panchayat not found
+ *         description: Block or gram panchayat not found
  */
 villageRouter.post('/create', Auth, createVillage);
 
@@ -87,9 +92,14 @@ villageRouter.post('/create', Auth, createVillage);
  * @swagger
  * /api/village/list:
  *   get:
- *     summary: Get villages (optionally of one gram panchayat)
+ *     summary: Get villages (optionally filtered by blockId or gramPanchayatId)
  *     tags: [Village]
  *     parameters:
+ *       - in: query
+ *         name: blockId
+ *         schema:
+ *           type: string
+ *           format: uuid
  *       - in: query
  *         name: gramPanchayatId
  *         schema:
@@ -99,7 +109,7 @@ villageRouter.post('/create', Auth, createVillage);
  *       200:
  *         description: List of villages
  *       400:
- *         description: Invalid gram panchayat id
+ *         description: Invalid block or gram panchayat id
  */
 villageRouter.get('/list', Auth, getVillageData);
 
@@ -124,6 +134,9 @@ villageRouter.get('/list', Auth, getVillageData);
  *             type: object
  *             required: [name]
  *             properties:
+ *               blockId:
+ *                 type: string
+ *                 format: uuid
  *               gramPanchayatId:
  *                 type: string
  *                 format: uuid
@@ -167,7 +180,7 @@ villageRouter.get('/list', Auth, getVillageData);
  *       400:
  *         description: Validation error, invalid id, or duplicate village
  *       404:
- *         description: Village or gram panchayat not found
+ *         description: Village, block or gram panchayat not found
  */
 villageRouter.put('/update/:id', Auth, updateVillage);
 

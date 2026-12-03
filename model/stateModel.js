@@ -18,6 +18,10 @@ const stateModel = dbConnect.define("state_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
+    geojson: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+    },
     status: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
@@ -43,6 +47,8 @@ const stateModel = dbConnect.define("state_master", {
     {
         tableName: "state_master",
         timestamps: true,
+        defaultScope: { attributes: { exclude: ["geojson"] } },
+        scopes: { withGeojson: {} },
     }
 );
 

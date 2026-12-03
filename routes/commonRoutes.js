@@ -116,9 +116,14 @@ commonRouter.get('/gram-panchayat-ddl', Auth, getGramPanchayatDdl);
  * @swagger
  * /api/common/village-ddl:
  *   get:
- *     summary: Get active villages dropdown list (optionally filtered by gramPanchayatId)
+ *     summary: Get active villages dropdown list (optionally filtered by blockId or gramPanchayatId)
  *     tags: [Common]
  *     parameters:
+ *       - in: query
+ *         name: blockId
+ *         schema:
+ *           type: string
+ *           format: uuid
  *       - in: query
  *         name: gramPanchayatId
  *         schema:
@@ -128,7 +133,7 @@ commonRouter.get('/gram-panchayat-ddl', Auth, getGramPanchayatDdl);
  *       200:
  *         description: Village dropdown list
  *       400:
- *         description: Invalid gram panchayat id
+ *         description: Invalid block or gram panchayat id
  */
 commonRouter.get('/village-ddl', Auth, getVillageDdl);
 

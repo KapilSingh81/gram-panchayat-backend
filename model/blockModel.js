@@ -18,6 +18,10 @@ const blockModel = dbConnect.define("block_master", {
         type: DataTypes.UUID,
         allowNull: false,
     },
+    geojson: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+    },
     status: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
@@ -43,6 +47,8 @@ const blockModel = dbConnect.define("block_master", {
 {
     tableName: "block_master",
     timestamps: true,
+    defaultScope: { attributes: { exclude: ["geojson"] } },
+    scopes: { withGeojson: {} },
 });
 
 blockModel.belongsTo(districtModel, { foreignKey: "districtId", as: "district" });

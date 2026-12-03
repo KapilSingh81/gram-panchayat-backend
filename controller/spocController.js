@@ -37,15 +37,21 @@ const resolveArea = async (body, current = {}) => {
         if (value && !UUID_REGEX.test(value)) return { error: `Invalid ${key}` };
         ids[key] = value;
     }
-    if (!ids.gramPanchayatId) return { error: 'Gram panchayat id is required' };
+    if (!ids.blockId && !ids.gramPanchayatId) {
+        return { error: 'Block id or gram panchayat id is required' };
+    }
 
-    const gramPanchayat = await gramPanchayatModel.findOne({
-        where: { id: ids.gramPanchayatId, is_deleted: false },
-    });
-    if (!gramPanchayat) return { notFound: 'Gram panchayat not found' };
+    let gramPanchayat = null;
+    if (ids.gramPanchayatId) {
+        gramPanchayat = await gramPanchayatModel.findOne({
+            where: { id: ids.gramPanchayatId, is_deleted: false },
+        });
+        if (!gramPanchayat) return { notFound: 'Gram panchayat not found' };
 
-    if (ids.blockId && gramPanchayat.blockId !== ids.blockId) {
-        return { error: 'Gram panchayat does not belong to the selected block' };
+        if (ids.blockId && gramPanchayat.blockId !== ids.blockId) {
+            return { error: 'Gram panchayat does not belong to the selected block' };
+        }
+        if (!ids.blockId) ids.blockId = gramPanchayat.blockId;
     }
 
     const checks = [
@@ -73,10 +79,23 @@ const resolveArea = async (body, current = {}) => {
     }
 
     const count = await villageMasterModel.count({
-        where: { id: villageIds, gramPanchayatId: ids.gramPanchayatId, is_deleted: false },
+        where: ids.gramPanchayatId
+            ? { id: villageIds, gramPanchayatId: ids.gramPanchayatId, is_deleted: false }
+            : {
+                  id: villageIds,
+                  is_deleted: false,
+                  [Op.or]: [{ blockId: ids.blockId }, { '$gramPanchayat.blockId$': ids.blockId }],
+              },
+        include: ids.gramPanchayatId
+            ? []
+            : [{ model: gramPanchayatModel, as: 'gramPanchayat', attributes: [], required: false }],
     });
     if (count !== villageIds.length) {
-        return { error: 'One or more villages are invalid or do not belong to the selected gram panchayat' };
+        return {
+            error: ids.gramPanchayatId
+                ? 'One or more villages are invalid or do not belong to the selected gram panchayat'
+                : 'One or more villages are invalid or do not belong to the selected block',
+        };
     }
 
     return { values: { spocType, ...ids, villageIds } };
@@ -105,9 +124,13 @@ const attachVillages = async (spocs) => {
 
 export const getSpocData = async (req, res) => {
     try {
-        const { gramPanchayatId, villageId, spocType } = req.query;
+        const { blockId, gramPanchayatId, villageId, spocType } = req.query;
         const where = { is_deleted: false };
 
+        if (blockId) {
+            if (!UUID_REGEX.test(blockId)) return ResponseService.badRequest(res, 'Invalid block id');
+            where.blockId = blockId;
+        }
         if (gramPanchayatId) {
             if (!UUID_REGEX.test(gramPanchayatId)) return ResponseService.badRequest(res, 'Invalid gram panchayat id');
             where.gramPanchayatId = gramPanchayatId;

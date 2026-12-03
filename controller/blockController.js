@@ -17,7 +17,7 @@ export const getBlockData = async (req, res) => {
             where.districtId = districtId;
         }
 
-        const blocks = await blockModel.findAll({
+        const blocks = await blockModel.scope("withGeojson").findAll({
             where,
             include: [{
                 model: districtModel,
