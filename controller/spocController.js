@@ -7,6 +7,7 @@ import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
 import ResponseService from "../utils/httpService.js";
+import { maskPhone, maskUserSensitiveFields } from "../utils/helper.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -15,7 +16,7 @@ const MIN_PASSWORD_LENGTH = 8;
 
 const omitPassword = (spoc) => {
     const { password, ...rest } = spoc.get({ plain: true });
-    return rest;
+    return maskUserSensitiveFields(rest);
 };
 
 // Case-insensitive exact match (no LIKE wildcard issues with "_" or "%")
@@ -96,7 +97,7 @@ const attachVillages = async (spocs) => {
         })
         : [];
     const byId = new Map(villages.map((v) => [v.id, { id: v.id, name: v.name }]));
-    return plain.map((s) => ({
+    return plain.map((s) => maskUserSensitiveFields({
         ...s,
         villages: s.villageIds.map((id) => byId.get(id)).filter(Boolean),
     }));
@@ -199,7 +200,9 @@ export const updateSpoc = async (req, res) => {
         if (!username || !username.trim()) return ResponseService.badRequest(res, 'Username is required');
         if (!email || !EMAIL_REGEX.test(email.trim())) return ResponseService.badRequest(res, 'Valid email is required');
         if (!fullName || !fullName.trim()) return ResponseService.badRequest(res, 'Full name is required');
-        if (!phoneNumber || !PHONE_REGEX.test(String(phoneNumber).trim())) {
+        const rawPhone = phoneNumber !== undefined && phoneNumber !== null ? String(phoneNumber).trim() : "";
+        const resolvedPhone = rawPhone === maskPhone(spoc.phoneNumber) ? spoc.phoneNumber : rawPhone;
+        if (!resolvedPhone || !PHONE_REGEX.test(resolvedPhone)) {
             return ResponseService.badRequest(res, 'Phone number must be 10 digits');
         }
 
@@ -232,7 +235,7 @@ export const updateSpoc = async (req, res) => {
             username: cleanUsername,
             email: cleanEmail,
             fullName: fullName.trim(),
-            phoneNumber: String(phoneNumber).trim(),
+            phoneNumber: resolvedPhone,
             ...(hasPassword && { password }),
             ...area.values,
             status: status ?? spoc.status,

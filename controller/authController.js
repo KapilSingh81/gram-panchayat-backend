@@ -5,7 +5,7 @@ import userModel from "../model/userModel.js";
 import { roleModel } from "../model/roleModel.js";
 import ResponseService from "../utils/httpService.js";
 import { revokedTokenModel } from "../model/revokedTokenModel.js";
-import { hashToken } from "../utils/helper.js";
+import { hashToken, maskUserSensitiveFields } from "../utils/helper.js";
 
 export const login = async (req, res) => {
     try {
@@ -44,7 +44,10 @@ export const login = async (req, res) => {
         );
 
         const { password: _password, ...safeUser } = user.toJSON();
-        return ResponseService.success(res, "Login successfully", { user: safeUser, token });
+        return ResponseService.success(res, "Login successfully", {
+            user: maskUserSensitiveFields(safeUser),
+            token,
+        });
     } catch (err) {
         console.error(err.message);
         return ResponseService.error(res, err.message);

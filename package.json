@@ -4,7 +4,8 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "serve": "nodemon server.js"
+    "serve": "nodemon server.js",
+    "migrate:pii": "node scripts/migratePiiEncryption.js"
   },
   "repository": {
     "type": "git",

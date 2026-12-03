@@ -10,6 +10,7 @@ import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
 import ResponseService from "../utils/httpService.js";
+import { maskPhone, maskAadhar, maskUserSensitiveFields, hashPii } from "../utils/helper.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -40,8 +41,8 @@ const pickText = (body, key, current) => {
 const pickRaw = (body, key, current) => (body[key] === undefined ? current?.[key] : body[key]);
 
 const omitPassword = (user) => {
-    const { password, ...rest } = user.get({ plain: true });
-    return rest;
+    const { password, aadharHash, ...rest } = user.get({ plain: true });
+    return maskUserSensitiveFields(rest);
 };
 
 const toStoredPath = (file) => `/${file.path.replace(/\\/g, "/")}`;
@@ -120,7 +121,10 @@ const locationInput = (body, current, keys) =>
 const buildAccount = (body, current, opts) => {
     const { emailRequired, usernameRequired, defaultPasswordFromPhone = false, confirmRequired = true } = opts;
 
-    const phoneNumber = pickText(body, "phoneNumber", current);
+    const rawPhone = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : body.phoneNumber;
+    const phoneNumber = current && rawPhone === maskPhone(current.phoneNumber)
+        ? current.phoneNumber
+        : pickText(body, "phoneNumber", current);
     if (!phoneNumber || !PHONE_REGEX.test(phoneNumber)) return { error: "Phone number must be 10 digits" };
 
     const email = pickText(body, "email", current);
@@ -237,7 +241,12 @@ const calcAge = (dob) => {
 };
 
 const buildVillager = async (body, current, files) => {
-    const account = buildAccount(body, current, {
+    const normalizedBody = current && typeof body.aadharNumber === "string" &&
+        body.aadharNumber.trim() === maskAadhar(current.aadharNumber)
+        ? { ...body, aadharNumber: current.aadharNumber }
+        : body;
+
+    const account = buildAccount(normalizedBody, current, {
         emailRequired: false,
         usernameRequired: false,
         defaultPasswordFromPhone: true,
@@ -245,7 +254,7 @@ const buildVillager = async (body, current, files) => {
     });
     if (account.error) return account;
 
-    const required = requireFields(body, current, {
+    const required = requireFields(normalizedBody, current, {
         firstName: "First name",
         lastName: "Last name",
         fatherHusbandName: "Father/Husband name",
@@ -339,7 +348,7 @@ const findDuplicate = async (values, excludeId) => {
     const tests = [
         values.email && [lowerEq("email", values.email), "Email already exist"],
         values.username && [lowerEq("username", values.username), "Username already exist"],
-        values.aadharNumber && [{ aadharNumber: values.aadharNumber }, "Aadhar number already exist"],
+        values.aadharNumber && [{ aadharHash: hashPii(values.aadharNumber) }, "Aadhar number already exist"],
         values.villagerCode && [{ villagerCode: values.villagerCode }, "Villager ID already exist"],
     ].filter(Boolean);
 
@@ -399,11 +408,12 @@ const attachVillages = async (users) => {
         ? await villageMasterModel.findAll({ where: { id: allIds, is_deleted: false }, attributes: ["id", "name"] })
         : [];
     const byId = new Map(villages.map((v) => [v.id, { id: v.id, name: v.name }]));
-    return plain.map((u) =>
-        (u.villageIds || []).length
+    return plain.map((u) => {
+        const withVillages = (u.villageIds || []).length
             ? { ...u, villages: u.villageIds.map((id) => byId.get(id)).filter(Boolean) }
-            : u
-    );
+            : u;
+        return maskUserSensitiveFields(withVillages);
+    });
 };
 
 export const listUsers = async (req, res) => {
@@ -464,7 +474,9 @@ export const getUserByRole = async (req, res) => {
         });
         if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
 
-        const data = roleKey === "spoc" ? (await attachVillages([user]))[0] : user;
+        const data = roleKey === "spoc"
+            ? (await attachVillages([user]))[0]
+            : maskUserSensitiveFields(user.get({ plain: true }));
         return ResponseService.success(res, "Success", data);
     } catch (err) {
         console.error(err.message);

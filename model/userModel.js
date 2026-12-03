@@ -8,6 +8,7 @@ import districtModel from "./districtModel.js";
 import blockModel from "./blockModel.js";
 import gramPanchayatModel from "./gramPanchayatModel.js";
 import villageMasterModel from "./villageMasterModel.js";
+import { encryptPii, decryptPii, hashPii } from "../utils/helper.js";
 
 export const SPOC_TYPES = ["SINGLE", "MULTIPLE"];
 export const GENDERS = ["MALE", "FEMALE", "OTHER"];
@@ -46,8 +47,11 @@ export const userModel = dbConnect.define("user_master", {
         allowNull: false,
     },
     phoneNumber: {
-        type: DataTypes.STRING(15),
+        type: DataTypes.STRING(255),
         allowNull: false,
+        get() {
+            return decryptPii(this.getDataValue("phoneNumber"));
+        },
     },
 
     // ---- Location (SPOC, Stakeholder (state/district only), Villager) ----
@@ -81,7 +85,14 @@ export const userModel = dbConnect.define("user_master", {
     religion: { type: DataTypes.STRING(100), allowNull: true },
     category: { type: DataTypes.STRING(50), allowNull: true },
     caste: { type: DataTypes.STRING(100), allowNull: true },
-    aadharNumber: { type: DataTypes.STRING(12), allowNull: true },
+    aadharNumber: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+        get() {
+            return decryptPii(this.getDataValue("aadharNumber"));
+        },
+    },
+    aadharHash: { type: DataTypes.STRING(64), allowNull: true },
     voterId: { type: DataTypes.STRING(20), allowNull: true },
     address: { type: DataTypes.TEXT, allowNull: true },
     khasraNumber: { type: DataTypes.STRING(100), allowNull: true },
@@ -114,12 +125,12 @@ export const userModel = dbConnect.define("user_master", {
 {
     tableName: "user_master",
     timestamps: true,
-    defaultScope: { attributes: { exclude: ["password"] } },
-    scopes: { withPassword: {} },
+    defaultScope: { attributes: { exclude: ["password", "aadharHash"] } },
+    scopes: { withPassword: { attributes: { exclude: ["aadharHash"] } } },
     indexes: [
         { unique: true, fields: ["email"], where: { is_deleted: false } },
         { unique: true, fields: ["username"], where: { is_deleted: false } },
-        { unique: true, fields: ["aadharNumber"], where: { is_deleted: false } },
+        { unique: true, fields: ["aadharHash"], where: { is_deleted: false } },
         { unique: true, fields: ["villagerCode"], where: { is_deleted: false } },
         { fields: ["roleId"] },
         { fields: ["villageId"] },
@@ -133,8 +144,29 @@ const hashPassword = async (user) => {
         user.password = await bcrypt.hash(user.password, 10);
     }
 };
+
+const protectUserPii = (user) => {
+    if (user.changed("phoneNumber")) {
+        const plain = decryptPii(user.getDataValue("phoneNumber"));
+        user.setDataValue("phoneNumber", encryptPii(plain));
+    }
+    if (user.changed("aadharNumber")) {
+        const raw = user.getDataValue("aadharNumber");
+        if (raw) {
+            const plain = decryptPii(raw);
+            user.setDataValue("aadharHash", hashPii(plain));
+            user.setDataValue("aadharNumber", encryptPii(plain));
+        } else {
+            user.setDataValue("aadharHash", null);
+            user.setDataValue("aadharNumber", null);
+        }
+    }
+};
+
 userModel.beforeCreate(hashPassword);
 userModel.beforeUpdate(hashPassword);
+userModel.beforeCreate(protectUserPii);
+userModel.beforeUpdate(protectUserPii);
 
 userModel.belongsTo(roleModel, { foreignKey: "roleId", as: "role" });
 roleModel.hasMany(userModel, { foreignKey: "roleId", as: "users" });

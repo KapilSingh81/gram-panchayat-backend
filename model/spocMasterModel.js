@@ -7,6 +7,7 @@ import stateModel from "./stateModel.js";
 import districtModel from "./districtModel.js";
 import blockModel from "./blockModel.js";
 import gramPanchayatModel from "./gramPanchayatModel.js";
+import { encryptPii, decryptPii } from "../utils/helper.js";
 
 export const SPOC_TYPES = ["SINGLE", "MULTIPLE"];
 
@@ -35,8 +36,11 @@ const spocMasterModel = dbConnect.define("spoc_master", {
         allowNull: false,
     },
     phoneNumber: {
-        type: DataTypes.STRING(15),
+        type: DataTypes.STRING(255),
         allowNull: false,
+        get() {
+            return decryptPii(this.getDataValue("phoneNumber"));
+        },
     },
     spocType: {
         type: DataTypes.ENUM(...SPOC_TYPES),
@@ -93,8 +97,18 @@ const hashPassword = async (spoc) => {
         spoc.password = await bcrypt.hash(spoc.password, 10);
     }
 };
+
+const protectSpocPii = (spoc) => {
+    if (spoc.changed("phoneNumber")) {
+        const plain = decryptPii(spoc.getDataValue("phoneNumber"));
+        spoc.setDataValue("phoneNumber", encryptPii(plain));
+    }
+};
+
 spocMasterModel.beforeCreate(hashPassword);
 spocMasterModel.beforeUpdate(hashPassword);
+spocMasterModel.beforeCreate(protectSpocPii);
+spocMasterModel.beforeUpdate(protectSpocPii);
 
 spocMasterModel.belongsTo(stateModel, { foreignKey: "stateId", as: "state" });
 spocMasterModel.belongsTo(districtModel, { foreignKey: "districtId", as: "district" });
