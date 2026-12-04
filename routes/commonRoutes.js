@@ -3,6 +3,7 @@ import {
     getCountryDdl,
     getStateDdl,
     getDistrictDdl,
+    getSubDistrictDdl,
     getBlockDdl,
     getGramPanchayatDdl,
     getVillageDdl,
@@ -74,9 +75,9 @@ commonRouter.get('/district-ddl', Auth, getDistrictDdl);
 
 /**
  * @swagger
- * /api/common/block-ddl:
+ * /api/common/sub-district-ddl:
  *   get:
- *     summary: Get active blocks dropdown list (optionally filtered by districtId)
+ *     summary: Get active sub-districts dropdown list (optionally filtered by districtId)
  *     tags: [Common]
  *     parameters:
  *       - in: query
@@ -86,9 +87,29 @@ commonRouter.get('/district-ddl', Auth, getDistrictDdl);
  *           format: uuid
  *     responses:
  *       200:
- *         description: Block dropdown list
+ *         description: Sub-district dropdown list
  *       400:
  *         description: Invalid district id
+ */
+commonRouter.get('/sub-district-ddl', Auth, getSubDistrictDdl);
+
+/**
+ * @swagger
+ * /api/common/block-ddl:
+ *   get:
+ *     summary: Get active blocks dropdown list (optionally filtered by subDistrictId)
+ *     tags: [Common]
+ *     parameters:
+ *       - in: query
+ *         name: subDistrictId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Block dropdown list
+ *       400:
+ *         description: Invalid sub-district id
  */
 commonRouter.get('/block-ddl', Auth, getBlockDdl);
 

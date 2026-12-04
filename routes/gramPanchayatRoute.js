@@ -36,6 +36,12 @@ const gramPanchayatRouter = express.Router();
  *               name:
  *                 type: string
  *                 example: Bopal
+ *               code:
+ *                 type: string
+ *                 example: "23125"
+ *               geojson:
+ *                 type: object
+ *                 nullable: true
  *               status:
  *                 type: boolean
  *                 example: true
@@ -53,7 +59,7 @@ gramPanchayatRouter.post('/create', Auth, createGramPanchayat);
  * @swagger
  * /api/gram-panchayat/list:
  *   get:
- *     summary: Get gram panchayats (optionally of one block)
+ *     summary: Get gram panchayats with code and geojson (optionally of one block)
  *     tags: [GramPanchayat]
  *     parameters:
  *       - in: query
@@ -96,6 +102,12 @@ gramPanchayatRouter.get('/list', Auth, getGramPanchayatData);
  *               name:
  *                 type: string
  *                 example: Bopal
+ *               code:
+ *                 type: string
+ *                 example: "23125"
+ *               geojson:
+ *                 type: object
+ *                 nullable: true
  *               status:
  *                 type: boolean
  *     responses:

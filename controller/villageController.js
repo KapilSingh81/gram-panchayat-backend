@@ -133,7 +133,7 @@ export const getVillageData = async (req, res) => {
                 {
                     model: blockModel,
                     as: 'block',
-                    attributes: ['id', 'name', 'districtId'],
+                    attributes: ['id', 'name', 'subDistrictId'],
                 },
                 {
                     model: gramPanchayatModel,

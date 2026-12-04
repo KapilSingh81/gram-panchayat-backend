@@ -16,6 +16,10 @@ const villageMasterModel = dbConnect.define("village_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
+    village_code: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     blockId: {
         type: DataTypes.UUID,
         allowNull: true,

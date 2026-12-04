@@ -18,6 +18,10 @@ const districtModel = dbConnect.define("district_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
+    district_code: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     geojson: {
         type: DataTypes.JSONB,
         allowNull: true,

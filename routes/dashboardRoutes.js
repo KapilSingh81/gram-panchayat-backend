@@ -28,6 +28,9 @@ const dashboardRouter = express.Router();
  *         name: districtId
  *         schema: { type: string, format: uuid }
  *       - in: query
+ *         name: subDistrictId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
  *         name: blockId
  *         schema: { type: string, format: uuid }
  *       - in: query
@@ -53,7 +56,7 @@ dashboardRouter.get('/overview', Auth, getDashboardOverview);
  * @swagger
  * /api/dashboard/map:
  *   get:
- *     summary: Get GeoJSON FeatureCollection(s) for state, district, block, or village map layers
+ *     summary: Get GeoJSON FeatureCollection(s) for state, district, subdistrict, block, or village map layers
  *     tags: [Dashboard]
  *     parameters:
  *       - in: query
@@ -61,7 +64,7 @@ dashboardRouter.get('/overview', Auth, getDashboardOverview);
  *         description: Map layer to return (auto-detected from filters if omitted; 'all' returns available layers for the selected scope)
  *         schema:
  *           type: string
- *           enum: [state, district, block, village, all]
+ *           enum: [state, district, subdistrict, block, village, all]
  *       - in: query
  *         name: countryId
  *         schema: { type: string, format: uuid }
@@ -70,6 +73,9 @@ dashboardRouter.get('/overview', Auth, getDashboardOverview);
  *         schema: { type: string, format: uuid }
  *       - in: query
  *         name: districtId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: subDistrictId
  *         schema: { type: string, format: uuid }
  *       - in: query
  *         name: blockId

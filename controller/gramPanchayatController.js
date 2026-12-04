@@ -17,12 +17,12 @@ export const getGramPanchayatData = async (req, res) => {
             where.blockId = blockId;
         }
 
-        const gramPanchayats = await gramPanchayatModel.findAll({
+        const gramPanchayats = await gramPanchayatModel.scope("withGeojson").findAll({
             where,
             include: [{
                 model: blockModel,
                 as: 'block',
-                attributes: ['id', 'name', 'districtId'],
+                attributes: ['id', 'name', 'subDistrictId'],
             }],
             order: [['name', 'ASC']],
         });
@@ -35,11 +35,17 @@ export const getGramPanchayatData = async (req, res) => {
 
 export const createGramPanchayat = async (req, res) => {
     try {
-        const { blockId, name, status } = req.body;
+        const { blockId, name, code, geojson, status } = req.body;
 
         if (!blockId) return ResponseService.badRequest(res, 'Block id is required');
         if (!UUID_REGEX.test(blockId)) return ResponseService.badRequest(res, 'Invalid block id');
         if (!name || !name.trim()) return ResponseService.badRequest(res, 'Gram panchayat name is required');
+        if (code !== undefined && code !== null && typeof code !== 'string' && typeof code !== 'number') {
+            return ResponseService.badRequest(res, 'Invalid gram panchayat code');
+        }
+        if (geojson !== undefined && geojson !== null && (typeof geojson !== 'object' || Array.isArray(geojson))) {
+            return ResponseService.badRequest(res, 'Invalid geojson object');
+        }
 
         const block = await blockModel.findOne({ where: { id: blockId, is_deleted: false } });
         if (!block) return ResponseService.notFound(res, 'Block not found');
@@ -49,9 +55,15 @@ export const createGramPanchayat = async (req, res) => {
         });
         if (check) return ResponseService.badRequest(res, 'Gram panchayat already exist in this block');
 
+        const normalizedCode = code === undefined || code === null || String(code).trim() === ''
+            ? null
+            : String(code).trim();
+
         const gramPanchayat = await gramPanchayatModel.create({
             blockId,
             name: name.trim(),
+            code: normalizedCode,
+            geojson: geojson ?? null,
             status: status ?? true,
         });
         return ResponseService.created(res, gramPanchayat, 'Gram panchayat created successfully');
@@ -67,11 +79,17 @@ export const updateGramPanchayat = async (req, res) => {
         if (!id) return ResponseService.badRequest(res, 'Gram panchayat id is required');
         if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, 'Invalid gram panchayat id');
 
-        const gramPanchayat = await gramPanchayatModel.findOne({ where: { id, is_deleted: false } });
+        const gramPanchayat = await gramPanchayatModel.scope("withGeojson").findOne({ where: { id, is_deleted: false } });
         if (!gramPanchayat) return ResponseService.notFound(res, 'Gram panchayat not found');
 
-        const { name, status } = req.body;
+        const { name, code, geojson, status } = req.body;
         if (!name || !name.trim()) return ResponseService.badRequest(res, 'Gram panchayat name is required');
+        if (code !== undefined && code !== null && typeof code !== 'string' && typeof code !== 'number') {
+            return ResponseService.badRequest(res, 'Invalid gram panchayat code');
+        }
+        if (geojson !== undefined && geojson !== null && (typeof geojson !== 'object' || Array.isArray(geojson))) {
+            return ResponseService.badRequest(res, 'Invalid geojson object');
+        }
 
         const blockId = req.body.blockId === undefined ? gramPanchayat.blockId : req.body.blockId;
         if (!UUID_REGEX.test(blockId)) return ResponseService.badRequest(res, 'Invalid block id');
@@ -91,9 +109,16 @@ export const updateGramPanchayat = async (req, res) => {
         });
         if (duplicate) return ResponseService.badRequest(res, 'Gram panchayat already exist in this block');
 
+        const nextCode = code === undefined
+            ? gramPanchayat.code
+            : (code === null || String(code).trim() === '' ? null : String(code).trim());
+        const nextGeojson = geojson === undefined ? gramPanchayat.geojson : geojson;
+
         await gramPanchayat.update({
             blockId,
             name: name.trim(),
+            code: nextCode,
+            geojson: nextGeojson,
             status: status ?? gramPanchayat.status,
         });
         return ResponseService.success(res, 'Gram panchayat updated successfully', gramPanchayat);

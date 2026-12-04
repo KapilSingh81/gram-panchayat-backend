@@ -43,6 +43,7 @@ const userRouter = express.Router();
  *         spocType: { type: string, enum: [SINGLE, MULTIPLE] }
  *         stateId: { type: string, format: uuid }
  *         districtId: { type: string, format: uuid }
+ *         subDistrictId: { type: string, format: uuid }
  *         blockId: { type: string, format: uuid }
  *         gramPanchayatId: { type: string, format: uuid }
  *         villageIds:
@@ -87,6 +88,7 @@ const userRouter = express.Router();
  *         photograph: { type: string, format: binary }
  *         stateId: { type: string, format: uuid }
  *         districtId: { type: string, format: uuid }
+ *         subDistrictId: { type: string, format: uuid }
  *         blockId: { type: string, format: uuid }
  *         gramPanchayatId: { type: string, format: uuid }
  *         villageId: { type: string, format: uuid }
@@ -239,7 +241,7 @@ userRouter.put('/stakeholder/update/:id', Auth, updateStakeholder);
  *             allOf:
  *               - $ref: '#/components/schemas/VillagerFields'
  *               - type: object
- *                 required: [firstName, lastName, fatherHusbandName, gender, category, aadharNumber, phoneNumber, stateId, districtId, blockId, villageId]
+ *                 required: [firstName, lastName, fatherHusbandName, gender, category, aadharNumber, phoneNumber, stateId, districtId, subDistrictId, blockId, villageId]
  *     responses:
  *       201: { description: Villager created successfully }
  *       400: { description: Validation error, duplicate, or invalid file }
@@ -278,6 +280,7 @@ userRouter.put('/villager/update/:id', Auth, uploadVillagerFiles, updateVillager
  *       - { in: query, name: role, schema: { type: string, enum: [admin, spoc, stakeholder, villager] }, description: Optional. Omit to get all users. }
  *       - { in: query, name: stateId, schema: { type: string, format: uuid } }
  *       - { in: query, name: districtId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: subDistrictId, schema: { type: string, format: uuid } }
  *       - { in: query, name: blockId, schema: { type: string, format: uuid } }
  *       - { in: query, name: gramPanchayatId, schema: { type: string, format: uuid } }
  *       - { in: query, name: villageId, schema: { type: string, format: uuid }, description: "SPOCs assigned to this village and villagers living in it." }

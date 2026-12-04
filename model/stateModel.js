@@ -18,6 +18,10 @@ const stateModel = dbConnect.define("state_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
+    state_code: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     geojson: {
         type: DataTypes.JSONB,
         allowNull: true,

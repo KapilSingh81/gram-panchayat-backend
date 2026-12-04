@@ -1,28 +1,28 @@
 import { Op } from "sequelize";
 import blockModel from "../model/blockModel.js";
-import districtModel from "../model/districtModel.js";
+import subDistrictModel from "../model/subDistrictModel.js";
 import ResponseService from "../utils/httpService.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const getBlockData = async (req, res) => {
     try {
-        const { districtId } = req.query;
+        const { subDistrictId } = req.query;
         const where = { is_deleted: false };
 
-        if (districtId) {
-            if (!UUID_REGEX.test(districtId)) {
-                return ResponseService.badRequest(res, 'Invalid district id');
+        if (subDistrictId) {
+            if (!UUID_REGEX.test(subDistrictId)) {
+                return ResponseService.badRequest(res, 'Invalid sub-district id');
             }
-            where.districtId = districtId;
+            where.subDistrictId = subDistrictId;
         }
 
         const blocks = await blockModel.scope("withGeojson").findAll({
             where,
             include: [{
-                model: districtModel,
-                as: 'district',
-                attributes: ['id', 'name', 'stateId'],
+                model: subDistrictModel,
+                as: 'subDistrict',
+                attributes: ['id', 'name', 'districtId'],
             }],
             order: [['name', 'ASC']],
         });
@@ -35,22 +35,22 @@ export const getBlockData = async (req, res) => {
 
 export const createBlock = async (req, res) => {
     try {
-        const { districtId, name, status } = req.body;
+        const { subDistrictId, name, status } = req.body;
 
-        if (!districtId) return ResponseService.badRequest(res, 'District id is required');
-        if (!UUID_REGEX.test(districtId)) return ResponseService.badRequest(res, 'Invalid district id');
+        if (!subDistrictId) return ResponseService.badRequest(res, 'Sub-district id is required');
+        if (!UUID_REGEX.test(subDistrictId)) return ResponseService.badRequest(res, 'Invalid sub-district id');
         if (!name || !name.trim()) return ResponseService.badRequest(res, 'Block name is required');
 
-        const district = await districtModel.findOne({ where: { id: districtId, is_deleted: false } });
-        if (!district) return ResponseService.notFound(res, 'District not found');
+        const subDistrict = await subDistrictModel.findOne({ where: { id: subDistrictId, is_deleted: false } });
+        if (!subDistrict) return ResponseService.notFound(res, 'Sub-district not found');
 
         const checkBlock = await blockModel.findOne({
-            where: { districtId, name: { [Op.iLike]: name.trim() }, is_deleted: false },
+            where: { subDistrictId, name: { [Op.iLike]: name.trim() }, is_deleted: false },
         });
-        if (checkBlock) return ResponseService.badRequest(res, 'Block already exist in this district');
+        if (checkBlock) return ResponseService.badRequest(res, 'Block already exist in this sub-district');
 
         const block = await blockModel.create({
-            districtId,
+            subDistrictId,
             name: name.trim(),
             status: status ?? true,
         });
@@ -73,26 +73,26 @@ export const updateBlock = async (req, res) => {
         const { name, status } = req.body;
         if (!name || !name.trim()) return ResponseService.badRequest(res, 'Block name is required');
 
-        const districtId = req.body.districtId === undefined ? block.districtId : req.body.districtId;
-        if (!UUID_REGEX.test(districtId)) return ResponseService.badRequest(res, 'Invalid district id');
+        const subDistrictId = req.body.subDistrictId === undefined ? block.subDistrictId : req.body.subDistrictId;
+        if (!UUID_REGEX.test(subDistrictId)) return ResponseService.badRequest(res, 'Invalid sub-district id');
 
-        if (districtId !== block.districtId) {
-            const district = await districtModel.findOne({ where: { id: districtId, is_deleted: false } });
-            if (!district) return ResponseService.notFound(res, 'District not found');
+        if (subDistrictId !== block.subDistrictId) {
+            const subDistrict = await subDistrictModel.findOne({ where: { id: subDistrictId, is_deleted: false } });
+            if (!subDistrict) return ResponseService.notFound(res, 'Sub-district not found');
         }
 
         const duplicate = await blockModel.findOne({
             where: {
-                districtId,
+                subDistrictId,
                 name: { [Op.iLike]: name.trim() },
                 is_deleted: false,
                 id: { [Op.ne]: id },
             },
         });
-        if (duplicate) return ResponseService.badRequest(res, 'Block already exist in this district');
+        if (duplicate) return ResponseService.badRequest(res, 'Block already exist in this sub-district');
 
         await block.update({
-            districtId,
+            subDistrictId,
             name: name.trim(),
             status: status ?? block.status,
         });

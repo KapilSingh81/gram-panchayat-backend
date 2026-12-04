@@ -58,6 +58,9 @@ const spocRouter = express.Router();
  *               districtId:
  *                 type: string
  *                 format: uuid
+ *               subDistrictId:
+ *                 type: string
+ *                 format: uuid
  *               blockId:
  *                 type: string
  *                 format: uuid
@@ -79,7 +82,7 @@ const spocRouter = express.Router();
  *       400:
  *         description: Validation error, duplicate username/email, or invalid villages
  *       404:
- *         description: State, district, block or gram panchayat not found
+ *         description: State, district, sub-district, block or gram panchayat not found
  */
 spocRouter.post('/create', Auth, createSpoc);
 
@@ -90,6 +93,11 @@ spocRouter.post('/create', Auth, createSpoc);
  *     summary: Get SPOCs with area names and village details
  *     tags: [SPOC]
  *     parameters:
+ *       - in: query
+ *         name: subDistrictId
+ *         schema:
+ *           type: string
+ *           format: uuid
  *       - in: query
  *         name: blockId
  *         schema:
@@ -161,6 +169,9 @@ spocRouter.get('/list', Auth, getSpocData);
  *                 type: string
  *                 format: uuid
  *               districtId:
+ *                 type: string
+ *                 format: uuid
+ *               subDistrictId:
  *                 type: string
  *                 format: uuid
  *               blockId:

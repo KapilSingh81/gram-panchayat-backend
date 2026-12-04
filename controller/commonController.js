@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import countryModel from "../model/countryModel.js";
 import stateModel from "../model/stateModel.js";
 import districtModel from "../model/districtModel.js";
+import subDistrictModel from "../model/subDistrictModel.js";
 import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
@@ -82,12 +83,20 @@ export const getDistrictDdl = createDdlHandler({
     parentLabel: "state",
 });
 
-export const getBlockDdl = createDdlHandler({
-    model: blockModel,
+export const getSubDistrictDdl = createDdlHandler({
+    model: subDistrictModel,
     attributes: ["id", "name", "districtId"],
     orderField: "name",
     parentKey: "districtId",
     parentLabel: "district",
+});
+
+export const getBlockDdl = createDdlHandler({
+    model: blockModel,
+    attributes: ["id", "name", "subDistrictId"],
+    orderField: "name",
+    parentKey: "subDistrictId",
+    parentLabel: "sub-district",
 });
 
 export const getGramPanchayatDdl = createDdlHandler({

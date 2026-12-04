@@ -5,6 +5,7 @@ import { toIST } from "../utils/dateFormate.js";
 import { roleModel } from "./roleModel.js";
 import stateModel from "./stateModel.js";
 import districtModel from "./districtModel.js";
+import subDistrictModel from "./subDistrictModel.js";
 import blockModel from "./blockModel.js";
 import gramPanchayatModel from "./gramPanchayatModel.js";
 import villageMasterModel from "./villageMasterModel.js";
@@ -57,6 +58,7 @@ export const userModel = dbConnect.define("user_master", {
     // ---- Location (SPOC, Stakeholder (state/district only), Villager) ----
     stateId: { type: DataTypes.UUID, allowNull: true },
     districtId: { type: DataTypes.UUID, allowNull: true },
+    subDistrictId: { type: DataTypes.UUID, allowNull: true },
     blockId: { type: DataTypes.UUID, allowNull: true },
     gramPanchayatId: { type: DataTypes.UUID, allowNull: true },
     villageId: { type: DataTypes.UUID, allowNull: true }, 
@@ -173,6 +175,7 @@ roleModel.hasMany(userModel, { foreignKey: "roleId", as: "users" });
 
 userModel.belongsTo(stateModel, { foreignKey: "stateId", as: "state" });
 userModel.belongsTo(districtModel, { foreignKey: "districtId", as: "district" });
+userModel.belongsTo(subDistrictModel, { foreignKey: "subDistrictId", as: "subDistrict" });
 userModel.belongsTo(blockModel, { foreignKey: "blockId", as: "block" });
 userModel.belongsTo(gramPanchayatModel, { foreignKey: "gramPanchayatId", as: "gramPanchayat" });
 userModel.belongsTo(villageMasterModel, { foreignKey: "villageId", as: "village" });

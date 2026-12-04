@@ -1,7 +1,7 @@
 import { DataTypes } from "sequelize";
 import { dbConnect } from "../config/db.config.js";
 import { toIST } from "../utils/dateFormate.js";
-import districtModel from "./districtModel.js";
+import subDistrictModel from "./subDistrictModel.js";
 
 const blockModel = dbConnect.define("block_master", {
     id: {
@@ -14,7 +14,11 @@ const blockModel = dbConnect.define("block_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
-    districtId: {
+    block_code: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    subDistrictId: {
         type: DataTypes.UUID,
         allowNull: false,
     },
@@ -51,7 +55,7 @@ const blockModel = dbConnect.define("block_master", {
     scopes: { withGeojson: {} },
 });
 
-blockModel.belongsTo(districtModel, { foreignKey: "districtId", as: "district" });
-districtModel.hasMany(blockModel, { foreignKey: "districtId", as: "blocks" });
+blockModel.belongsTo(subDistrictModel, { foreignKey: "subDistrictId", as: "subDistrict" });
+subDistrictModel.hasMany(blockModel, { foreignKey: "subDistrictId", as: "blocks" });
 
 export default blockModel;

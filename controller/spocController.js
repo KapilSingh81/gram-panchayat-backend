@@ -3,6 +3,7 @@ import { Op, fn, col, where as sqlWhere } from "sequelize";
 import spocMasterModel, { SPOC_TYPES } from "../model/spocMasterModel.js";
 import stateModel from "../model/stateModel.js";
 import districtModel from "../model/districtModel.js";
+import subDistrictModel from "../model/subDistrictModel.js";
 import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
@@ -32,7 +33,7 @@ const resolveArea = async (body, current = {}) => {
     }
 
     const ids = {};
-    for (const key of ["stateId", "districtId", "blockId", "gramPanchayatId"]) {
+    for (const key of ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId"]) {
         const value = pick(key) || null;
         if (value && !UUID_REGEX.test(value)) return { error: `Invalid ${key}` };
         ids[key] = value;
@@ -57,11 +58,24 @@ const resolveArea = async (body, current = {}) => {
     const checks = [
         ['stateId', stateModel, 'State not found'],
         ['districtId', districtModel, 'District not found'],
+        ['subDistrictId', subDistrictModel, 'Sub-district not found'],
         ['blockId', blockModel, 'Block not found'],
     ];
+    const resolvedRecords = {};
     for (const [key, model, message] of checks) {
-        if (ids[key] && !(await model.findOne({ where: { id: ids[key] } }))) {
-            return { notFound: message };
+        if (ids[key]) {
+            const record = await model.findOne({ where: { id: ids[key], is_deleted: false } });
+            if (!record) return { notFound: message };
+            resolvedRecords[key] = record;
+        }
+    }
+
+    if (resolvedRecords.blockId) {
+        if (ids.subDistrictId && resolvedRecords.blockId.subDistrictId !== ids.subDistrictId) {
+            return { error: 'Block does not belong to the selected sub-district' };
+        }
+        if (!ids.subDistrictId) {
+            ids.subDistrictId = resolvedRecords.blockId.subDistrictId;
         }
     }
 
@@ -124,9 +138,13 @@ const attachVillages = async (spocs) => {
 
 export const getSpocData = async (req, res) => {
     try {
-        const { blockId, gramPanchayatId, villageId, spocType } = req.query;
+        const { subDistrictId, blockId, gramPanchayatId, villageId, spocType } = req.query;
         const where = { is_deleted: false };
 
+        if (subDistrictId) {
+            if (!UUID_REGEX.test(subDistrictId)) return ResponseService.badRequest(res, 'Invalid sub-district id');
+            where.subDistrictId = subDistrictId;
+        }
         if (blockId) {
             if (!UUID_REGEX.test(blockId)) return ResponseService.badRequest(res, 'Invalid block id');
             where.blockId = blockId;
@@ -149,6 +167,7 @@ export const getSpocData = async (req, res) => {
             include: [
                 { model: stateModel, as: 'state', attributes: ['id', 'name'] },
                 { model: districtModel, as: 'district', attributes: ['id', 'name'] },
+                { model: subDistrictModel, as: 'subDistrict', attributes: ['id', 'name'] },
                 { model: blockModel, as: 'block', attributes: ['id', 'name'] },
                 { model: gramPanchayatModel, as: 'gramPanchayat', attributes: ['id', 'name'] },
             ],

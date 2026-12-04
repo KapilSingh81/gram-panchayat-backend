@@ -4,6 +4,7 @@ import userModel from "../model/userModel.js";
 import { roleModel } from "../model/roleModel.js";
 import stateModel from "../model/stateModel.js";
 import districtModel from "../model/districtModel.js";
+import subDistrictModel from "../model/subDistrictModel.js";
 import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
@@ -11,8 +12,8 @@ import ResponseService from "../utils/httpService.js";
 import { maskUserSensitiveFields } from "../utils/helper.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MAP_LEVELS = ["state", "district", "block", "village", "all"];
-const FILTER_KEYS = ["countryId", "stateId", "districtId", "blockId", "gramPanchayatId", "villageId"];
+const MAP_LEVELS = ["state", "district", "subdistrict", "block", "village", "all"];
+const FILTER_KEYS = ["countryId", "stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId", "villageId"];
 
 const parseFilters = (query) => {
     const filters = {};
@@ -51,6 +52,7 @@ const buildUserScopeSql = (filters) => {
     }
     if (filters.gramPanchayatId) return `AND u."gramPanchayatId" = :gramPanchayatId`;
     if (filters.blockId) return `AND u."blockId" = :blockId`;
+    if (filters.subDistrictId) return `AND u."subDistrictId" = :subDistrictId`;
     if (filters.districtId) return `AND u."districtId" = :districtId`;
     if (filters.stateId) return `AND COALESCE(u."stateId", ud."stateId") = :stateId`;
     if (filters.countryId) return `AND (us."countryId" = :countryId OR u."stateId" IS NULL)`;
@@ -61,7 +63,8 @@ const buildVillageScopeSql = (filters) => {
     const parts = [];
     if (filters.countryId) parts.push(`AND s."countryId" = :countryId`);
     if (filters.stateId) parts.push(`AND d."stateId" = :stateId`);
-    if (filters.districtId) parts.push(`AND b."districtId" = :districtId`);
+    if (filters.districtId) parts.push(`AND sd."districtId" = :districtId`);
+    if (filters.subDistrictId) parts.push(`AND b."subDistrictId" = :subDistrictId`);
     if (filters.blockId) parts.push(`AND b."id" = :blockId`);
     if (filters.gramPanchayatId) parts.push(`AND v."gramPanchayatId" = :gramPanchayatId`);
     if (filters.villageId) parts.push(`AND v."id" = :villageId`);
@@ -72,7 +75,8 @@ const VILLAGE_JOINS = `
     FROM village_master v
     LEFT JOIN gram_panchayat_master gp ON gp."id" = v."gramPanchayatId" AND gp."is_deleted" = false
     JOIN block_master b ON b."id" = COALESCE(v."blockId", gp."blockId") AND b."is_deleted" = false
-    JOIN district_master d ON d."id" = b."districtId" AND d."is_deleted" = false
+    JOIN sub_district_master sd ON sd."id" = b."subDistrictId" AND sd."is_deleted" = false
+    JOIN district_master d ON d."id" = sd."districtId" AND d."is_deleted" = false
     JOIN state_master s ON s."id" = d."stateId" AND s."is_deleted" = false
     WHERE v."is_deleted" = false
 `;
@@ -97,7 +101,8 @@ const BLOCK_GP_SUBQUERY = `
 
 const resolveActiveLevel = (filters) => {
     if (filters.villageId || filters.blockId || filters.gramPanchayatId) return "village";
-    if (filters.districtId) return "block";
+    if (filters.subDistrictId) return "block";
+    if (filters.districtId) return "subdistrict";
     if (filters.stateId) return "district";
     return "state";
 };
@@ -125,24 +130,27 @@ const aggregateJsonTags = (rows, field, limit = 10) => {
 };
 
 const fetchBreadcrumb = async (filters) => {
-    const [state, district, block, gramPanchayat, village] = await Promise.all([
+    const [state, district, subDistrict, block, gramPanchayat, village] = await Promise.all([
         filters.stateId
-            ? stateModel.findOne({ where: { id: filters.stateId, is_deleted: false }, attributes: ["id", "stateName", "countryId"] })
+            ? stateModel.findOne({ where: { id: filters.stateId, is_deleted: false }, attributes: ["id", "stateName", "state_code", "countryId"] })
             : null,
         filters.districtId
-            ? districtModel.findOne({ where: { id: filters.districtId, is_deleted: false }, attributes: ["id", "name", "stateId"] })
+            ? districtModel.findOne({ where: { id: filters.districtId, is_deleted: false }, attributes: ["id", "name", "district_code", "stateId"] })
+            : null,
+        filters.subDistrictId
+            ? subDistrictModel.findOne({ where: { id: filters.subDistrictId, is_deleted: false }, attributes: ["id", "name", "sub_district_code", "districtId"] })
             : null,
         filters.blockId
-            ? blockModel.findOne({ where: { id: filters.blockId, is_deleted: false }, attributes: ["id", "name", "districtId"] })
+            ? blockModel.findOne({ where: { id: filters.blockId, is_deleted: false }, attributes: ["id", "name", "block_code", "subDistrictId"] })
             : null,
         filters.gramPanchayatId
-            ? gramPanchayatModel.findOne({ where: { id: filters.gramPanchayatId, is_deleted: false }, attributes: ["id", "name", "blockId"] })
+            ? gramPanchayatModel.findOne({ where: { id: filters.gramPanchayatId, is_deleted: false }, attributes: ["id", "name", "code", "blockId"] })
             : null,
         filters.villageId
-            ? villageMasterModel.findOne({ where: { id: filters.villageId, is_deleted: false }, attributes: ["id", "name", "blockId", "gramPanchayatId"] })
+            ? villageMasterModel.findOne({ where: { id: filters.villageId, is_deleted: false }, attributes: ["id", "name", "village_code", "blockId", "gramPanchayatId"] })
             : null,
     ]);
-    return { state, district, block, gramPanchayat, village };
+    return { state, district, subDistrict, block, gramPanchayat, village };
 };
 
 const fetchMapLayer = async (level, filters, limit = null) => {
@@ -154,14 +162,16 @@ const fetchMapLayer = async (level, filters, limit = null) => {
         if (filters.stateId) conds.push(`s."id" = :stateId`);
 
         const rows = await dbConnect.query(
-            `SELECT s."id", s."stateName" AS "name", s."countryId", s."geojson",
+            `SELECT s."id", s."stateName" AS "name", s."state_code" AS "code", s."state_code", s."countryId", s."geojson",
                     COUNT(DISTINCT d."id")::int AS "districtCount",
+                    COUNT(DISTINCT sd."id")::int AS "subDistrictCount",
                     COUNT(DISTINCT b."id")::int AS "blockCount",
                     COALESCE(SUM(bv."villageCount"), 0)::int AS "villageCount",
                     COALESCE(SUM(bv."totalPopulation"), 0)::bigint AS "totalPopulation"
              FROM state_master s
              LEFT JOIN district_master d ON d."stateId" = s."id" AND d."is_deleted" = false
-             LEFT JOIN block_master b ON b."districtId" = d."id" AND b."is_deleted" = false
+             LEFT JOIN sub_district_master sd ON sd."districtId" = d."id" AND sd."is_deleted" = false
+             LEFT JOIN block_master b ON b."subDistrictId" = sd."id" AND b."is_deleted" = false
              LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
              WHERE ${conds.join(" AND ")}
              GROUP BY s."id"
@@ -182,13 +192,15 @@ const fetchMapLayer = async (level, filters, limit = null) => {
         if (filters.districtId) conds.push(`d."id" = :districtId`);
 
         const rows = await dbConnect.query(
-            `SELECT d."id", d."name", d."stateId", s."stateName", d."geojson",
+            `SELECT d."id", d."name", d."district_code" AS "code", d."district_code", d."stateId", s."stateName", d."geojson",
+                    COUNT(DISTINCT sd."id")::int AS "subDistrictCount",
                     COUNT(DISTINCT b."id")::int AS "blockCount",
                     COALESCE(SUM(bv."villageCount"), 0)::int AS "villageCount",
                     COALESCE(SUM(bv."totalPopulation"), 0)::bigint AS "totalPopulation"
              FROM district_master d
              JOIN state_master s ON s."id" = d."stateId"
-             LEFT JOIN block_master b ON b."districtId" = d."id" AND b."is_deleted" = false
+             LEFT JOIN sub_district_master sd ON sd."districtId" = d."id" AND sd."is_deleted" = false
+             LEFT JOIN block_master b ON b."subDistrictId" = sd."id" AND b."is_deleted" = false
              LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
              WHERE ${conds.join(" AND ")}
              GROUP BY d."id", s."stateName"
@@ -202,20 +214,57 @@ const fetchMapLayer = async (level, filters, limit = null) => {
         );
     }
 
-    if (level === "block") {
-        const conds = [`b."is_deleted" = false`, `d."is_deleted" = false`, `s."is_deleted" = false`];
+    if (level === "subdistrict") {
+        const conds = [`sd."is_deleted" = false`, `d."is_deleted" = false`, `s."is_deleted" = false`];
         if (filters.countryId) conds.push(`s."countryId" = :countryId`);
         if (filters.stateId) conds.push(`d."stateId" = :stateId`);
-        if (filters.districtId) conds.push(`b."districtId" = :districtId`);
+        if (filters.districtId) conds.push(`sd."districtId" = :districtId`);
+        if (filters.subDistrictId) conds.push(`sd."id" = :subDistrictId`);
+
+        const rows = await dbConnect.query(
+            `SELECT sd."id", sd."name", sd."sub_district_code" AS "code", sd."sub_district_code", sd."districtId", d."name" AS "districtName", d."stateId", sd."geojson",
+                    COUNT(DISTINCT b."id")::int AS "blockCount",
+                    COALESCE(SUM(bv."villageCount"), 0)::int AS "villageCount",
+                    COALESCE(SUM(bv."totalPopulation"), 0)::bigint AS "totalPopulation"
+             FROM sub_district_master sd
+             JOIN district_master d ON d."id" = sd."districtId"
+             JOIN state_master s ON s."id" = d."stateId"
+             LEFT JOIN block_master b ON b."subDistrictId" = sd."id" AND b."is_deleted" = false
+             LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
+             WHERE ${conds.join(" AND ")}
+             GROUP BY sd."id", d."name", d."stateId"
+             ORDER BY sd."name" ASC
+             ${safeLimit}`,
+            { replacements: filters, type: QueryTypes.SELECT }
+        );
+        return toFeatureCollection(
+            rows.map((r) => ({ ...r, totalPopulation: toNum(r.totalPopulation) })),
+            "subdistrict"
+        );
+    }
+
+    if (level === "block") {
+        const conds = [
+            `b."is_deleted" = false`,
+            `sd."is_deleted" = false`,
+            `d."is_deleted" = false`,
+            `s."is_deleted" = false`,
+        ];
+        if (filters.countryId) conds.push(`s."countryId" = :countryId`);
+        if (filters.stateId) conds.push(`d."stateId" = :stateId`);
+        if (filters.districtId) conds.push(`sd."districtId" = :districtId`);
+        if (filters.subDistrictId) conds.push(`b."subDistrictId" = :subDistrictId`);
         if (filters.blockId) conds.push(`b."id" = :blockId`);
 
         const rows = await dbConnect.query(
-            `SELECT b."id", b."name", b."districtId", d."name" AS "districtName", d."stateId", b."geojson",
+            `SELECT b."id", b."name", b."block_code" AS "code", b."block_code", b."subDistrictId", sd."name" AS "subDistrictName",
+                    sd."districtId", d."name" AS "districtName", d."stateId", b."geojson",
                     COALESCE(bg."gramPanchayatCount", 0)::int AS "gramPanchayatCount",
                     COALESCE(bv."villageCount", 0)::int AS "villageCount",
                     COALESCE(bv."totalPopulation", 0)::bigint AS "totalPopulation"
              FROM block_master b
-             JOIN district_master d ON d."id" = b."districtId"
+             JOIN sub_district_master sd ON sd."id" = b."subDistrictId"
+             JOIN district_master d ON d."id" = sd."districtId"
              JOIN state_master s ON s."id" = d."stateId"
              LEFT JOIN (${BLOCK_GP_SUBQUERY}) bg ON bg."blockId" = b."id"
              LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
@@ -232,12 +281,15 @@ const fetchMapLayer = async (level, filters, limit = null) => {
 
     const villageWhere = buildVillageScopeSql(filters);
     const rows = await dbConnect.query(
-        `SELECT v."id", v."name",
+        `SELECT v."id", v."name", v."village_code" AS "code", v."village_code",
                 COALESCE(v."blockId", gp."blockId") AS "blockId",
                 v."gramPanchayatId",
                 gp."name" AS "gramPanchayatName",
+                gp."code" AS "gramPanchayatCode",
                 b."name" AS "blockName",
-                b."districtId",
+                b."subDistrictId",
+                sd."name" AS "subDistrictName",
+                sd."districtId",
                 d."name" AS "districtName",
                 d."stateId",
                 s."stateName",
@@ -262,38 +314,47 @@ const fetchMapLayer = async (level, filters, limit = null) => {
 const fetchSelectedBoundary = async (filters) => {
     if (filters.villageId) {
         const [row] = await dbConnect.query(
-            `SELECT "id", "name", "geojson" FROM village_master WHERE "id" = :villageId AND "is_deleted" = false`,
+            `SELECT "id", "name", "village_code" AS "code", "village_code", "geojson" FROM village_master WHERE "id" = :villageId AND "is_deleted" = false`,
             { replacements: filters, type: QueryTypes.SELECT }
         );
         return row?.geojson
-            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, level: "village" }, geometry: row.geojson }
+            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, code: row.code, village_code: row.village_code, level: "village" }, geometry: row.geojson }
             : null;
     }
     if (filters.blockId) {
         const [row] = await dbConnect.query(
-            `SELECT "id", "name", "geojson" FROM block_master WHERE "id" = :blockId AND "is_deleted" = false`,
+            `SELECT "id", "name", "block_code" AS "code", "block_code", "geojson" FROM block_master WHERE "id" = :blockId AND "is_deleted" = false`,
             { replacements: filters, type: QueryTypes.SELECT }
         );
         return row?.geojson
-            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, level: "block" }, geometry: row.geojson }
+            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, code: row.code, block_code: row.block_code, level: "block" }, geometry: row.geojson }
+            : null;
+    }
+    if (filters.subDistrictId) {
+        const [row] = await dbConnect.query(
+            `SELECT "id", "name", "sub_district_code" AS "code", "sub_district_code", "geojson" FROM sub_district_master WHERE "id" = :subDistrictId AND "is_deleted" = false`,
+            { replacements: filters, type: QueryTypes.SELECT }
+        );
+        return row?.geojson
+            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, code: row.code, sub_district_code: row.sub_district_code, level: "subdistrict" }, geometry: row.geojson }
             : null;
     }
     if (filters.districtId) {
         const [row] = await dbConnect.query(
-            `SELECT "id", "name", "geojson" FROM district_master WHERE "id" = :districtId AND "is_deleted" = false`,
+            `SELECT "id", "name", "district_code" AS "code", "district_code", "geojson" FROM district_master WHERE "id" = :districtId AND "is_deleted" = false`,
             { replacements: filters, type: QueryTypes.SELECT }
         );
         return row?.geojson
-            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, level: "district" }, geometry: row.geojson }
+            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, code: row.code, district_code: row.district_code, level: "district" }, geometry: row.geojson }
             : null;
     }
     if (filters.stateId) {
         const [row] = await dbConnect.query(
-            `SELECT "id", "stateName" AS "name", "geojson" FROM state_master WHERE "id" = :stateId AND "is_deleted" = false`,
+            `SELECT "id", "stateName" AS "name", "state_code" AS "code", "state_code", "geojson" FROM state_master WHERE "id" = :stateId AND "is_deleted" = false`,
             { replacements: filters, type: QueryTypes.SELECT }
         );
         return row?.geojson
-            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, level: "state" }, geometry: row.geojson }
+            ? { type: "Feature", id: row.id, properties: { id: row.id, name: row.name, code: row.code, state_code: row.state_code, level: "state" }, geometry: row.geojson }
             : null;
     }
     return null;
@@ -304,15 +365,17 @@ const fetchChildBreakdown = async (activeLevel, filters) => {
         const conds = [`s."is_deleted" = false`];
         if (filters.countryId) conds.push(`s."countryId" = :countryId`);
         const rows = await dbConnect.query(
-            `SELECT s."id", s."stateName" AS "name",
+            `SELECT s."id", s."stateName" AS "name", s."state_code" AS "code", s."state_code",
                     COUNT(DISTINCT d."id")::int AS "districtCount",
+                    COUNT(DISTINCT sd."id")::int AS "subDistrictCount",
                     COUNT(DISTINCT b."id")::int AS "blockCount",
                     COALESCE(SUM(bv."villageCount"), 0)::int AS "villageCount",
                     COALESCE(SUM(bv."totalPopulation"), 0)::bigint AS "totalPopulation",
                     (s."geojson" IS NOT NULL) AS "hasGeojson"
              FROM state_master s
              LEFT JOIN district_master d ON d."stateId" = s."id" AND d."is_deleted" = false
-             LEFT JOIN block_master b ON b."districtId" = d."id" AND b."is_deleted" = false
+             LEFT JOIN sub_district_master sd ON sd."districtId" = d."id" AND sd."is_deleted" = false
+             LEFT JOIN block_master b ON b."subDistrictId" = sd."id" AND b."is_deleted" = false
              LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
              WHERE ${conds.join(" AND ")}
              GROUP BY s."id"
@@ -324,13 +387,15 @@ const fetchChildBreakdown = async (activeLevel, filters) => {
 
     if (activeLevel === "district") {
         const rows = await dbConnect.query(
-            `SELECT d."id", d."name",
+            `SELECT d."id", d."name", d."district_code" AS "code", d."district_code",
+                    COUNT(DISTINCT sd."id")::int AS "subDistrictCount",
                     COUNT(DISTINCT b."id")::int AS "blockCount",
                     COALESCE(SUM(bv."villageCount"), 0)::int AS "villageCount",
                     COALESCE(SUM(bv."totalPopulation"), 0)::bigint AS "totalPopulation",
                     (d."geojson" IS NOT NULL) AS "hasGeojson"
              FROM district_master d
-             LEFT JOIN block_master b ON b."districtId" = d."id" AND b."is_deleted" = false
+             LEFT JOIN sub_district_master sd ON sd."districtId" = d."id" AND sd."is_deleted" = false
+             LEFT JOIN block_master b ON b."subDistrictId" = sd."id" AND b."is_deleted" = false
              LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
              WHERE d."is_deleted" = false AND d."stateId" = :stateId
              GROUP BY d."id"
@@ -340,9 +405,27 @@ const fetchChildBreakdown = async (activeLevel, filters) => {
         return rows.map((r) => ({ ...r, totalPopulation: toNum(r.totalPopulation) }));
     }
 
+    if (activeLevel === "subdistrict") {
+        const rows = await dbConnect.query(
+            `SELECT sd."id", sd."name", sd."sub_district_code" AS "code", sd."sub_district_code",
+                    COUNT(DISTINCT b."id")::int AS "blockCount",
+                    COALESCE(SUM(bv."villageCount"), 0)::int AS "villageCount",
+                    COALESCE(SUM(bv."totalPopulation"), 0)::bigint AS "totalPopulation",
+                    (sd."geojson" IS NOT NULL) AS "hasGeojson"
+             FROM sub_district_master sd
+             LEFT JOIN block_master b ON b."subDistrictId" = sd."id" AND b."is_deleted" = false
+             LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
+             WHERE sd."is_deleted" = false AND sd."districtId" = :districtId
+             GROUP BY sd."id"
+             ORDER BY sd."name" ASC`,
+            { replacements: filters, type: QueryTypes.SELECT }
+        );
+        return rows.map((r) => ({ ...r, totalPopulation: toNum(r.totalPopulation) }));
+    }
+
     if (activeLevel === "block") {
         const rows = await dbConnect.query(
-            `SELECT b."id", b."name",
+            `SELECT b."id", b."name", b."block_code" AS "code", b."block_code",
                     COALESCE(bg."gramPanchayatCount", 0)::int AS "gramPanchayatCount",
                     COALESCE(bv."villageCount", 0)::int AS "villageCount",
                     COALESCE(bv."totalPopulation", 0)::bigint AS "totalPopulation",
@@ -350,7 +433,7 @@ const fetchChildBreakdown = async (activeLevel, filters) => {
              FROM block_master b
              LEFT JOIN (${BLOCK_GP_SUBQUERY}) bg ON bg."blockId" = b."id"
              LEFT JOIN (${BLOCK_VILLAGE_SUBQUERY}) bv ON bv."blockId" = b."id"
-             WHERE b."is_deleted" = false AND b."districtId" = :districtId
+             WHERE b."is_deleted" = false AND b."subDistrictId" = :subDistrictId
              ORDER BY b."name" ASC`,
             { replacements: filters, type: QueryTypes.SELECT }
         );
@@ -359,10 +442,11 @@ const fetchChildBreakdown = async (activeLevel, filters) => {
 
     const villageWhere = buildVillageScopeSql(filters);
     const rows = await dbConnect.query(
-        `SELECT v."id", v."name",
+        `SELECT v."id", v."name", v."village_code" AS "code", v."village_code",
                 COALESCE(v."blockId", gp."blockId") AS "blockId",
                 v."gramPanchayatId",
                 gp."name" AS "gramPanchayatName",
+                gp."code" AS "gramPanchayatCode",
                 v."malePopulation", v."femalePopulation",
                 (v."malePopulation" + v."femalePopulation")::int AS "totalPopulation",
                 v."area", v."totalHospital", v."totalSchool", v."totalRoads", v."totalShops",
@@ -394,16 +478,30 @@ export const getDashboardOverview = async (req, res) => {
         if (filters.stateId) distConds.push(`d."stateId" = :stateId`);
         if (filters.districtId) distConds.push(`d."id" = :districtId`);
 
-        const blockConds = [`b."is_deleted" = false`, `d."is_deleted" = false`, `s."is_deleted" = false`];
+        const subDistrictConds = [`sd."is_deleted" = false`, `d."is_deleted" = false`, `s."is_deleted" = false`];
+        if (filters.countryId) subDistrictConds.push(`s."countryId" = :countryId`);
+        if (filters.stateId) subDistrictConds.push(`d."stateId" = :stateId`);
+        if (filters.districtId) subDistrictConds.push(`sd."districtId" = :districtId`);
+        if (filters.subDistrictId) subDistrictConds.push(`sd."id" = :subDistrictId`);
+
+        const blockConds = [`b."is_deleted" = false`, `sd."is_deleted" = false`, `d."is_deleted" = false`, `s."is_deleted" = false`];
         if (filters.countryId) blockConds.push(`s."countryId" = :countryId`);
         if (filters.stateId) blockConds.push(`d."stateId" = :stateId`);
-        if (filters.districtId) blockConds.push(`b."districtId" = :districtId`);
+        if (filters.districtId) blockConds.push(`sd."districtId" = :districtId`);
+        if (filters.subDistrictId) blockConds.push(`b."subDistrictId" = :subDistrictId`);
         if (filters.blockId) blockConds.push(`b."id" = :blockId`);
 
-        const gpConds = [`gp."is_deleted" = false`, `b."is_deleted" = false`, `d."is_deleted" = false`, `s."is_deleted" = false`];
+        const gpConds = [
+            `gp."is_deleted" = false`,
+            `b."is_deleted" = false`,
+            `sd."is_deleted" = false`,
+            `d."is_deleted" = false`,
+            `s."is_deleted" = false`,
+        ];
         if (filters.countryId) gpConds.push(`s."countryId" = :countryId`);
         if (filters.stateId) gpConds.push(`d."stateId" = :stateId`);
-        if (filters.districtId) gpConds.push(`b."districtId" = :districtId`);
+        if (filters.districtId) gpConds.push(`sd."districtId" = :districtId`);
+        if (filters.subDistrictId) gpConds.push(`b."subDistrictId" = :subDistrictId`);
         if (filters.blockId) gpConds.push(`gp."blockId" = :blockId`);
         if (filters.gramPanchayatId) gpConds.push(`gp."id" = :gramPanchayatId`);
 
@@ -411,7 +509,7 @@ export const getDashboardOverview = async (req, res) => {
         const userWhere = buildUserScopeSql(filters);
 
         const recentWhere = { is_deleted: false };
-        for (const key of ["stateId", "districtId", "blockId", "gramPanchayatId"]) {
+        for (const key of ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId"]) {
             if (filters[key]) recentWhere[key] = filters[key];
         }
         if (filters.villageId) {
@@ -426,6 +524,7 @@ export const getDashboardOverview = async (req, res) => {
             [countryRow],
             [stateRow],
             [districtRow],
+            [subDistrictRow],
             [blockRow],
             [gpRow],
             [villageAgg],
@@ -451,9 +550,18 @@ export const getDashboardOverview = async (req, res) => {
                 { replacements: filters, type: QueryTypes.SELECT }
             ),
             dbConnect.query(
+                `SELECT COUNT(*)::int AS "total", COUNT(*) FILTER (WHERE sd."geojson" IS NOT NULL)::int AS "withGeojson"
+                 FROM sub_district_master sd
+                 JOIN district_master d ON d."id" = sd."districtId"
+                 JOIN state_master s ON s."id" = d."stateId"
+                 WHERE ${subDistrictConds.join(" AND ")}`,
+                { replacements: filters, type: QueryTypes.SELECT }
+            ),
+            dbConnect.query(
                 `SELECT COUNT(*)::int AS "total", COUNT(*) FILTER (WHERE b."geojson" IS NOT NULL)::int AS "withGeojson"
                  FROM block_master b
-                 JOIN district_master d ON d."id" = b."districtId"
+                 JOIN sub_district_master sd ON sd."id" = b."subDistrictId"
+                 JOIN district_master d ON d."id" = sd."districtId"
                  JOIN state_master s ON s."id" = d."stateId"
                  WHERE ${blockConds.join(" AND ")}`,
                 { replacements: filters, type: QueryTypes.SELECT }
@@ -462,7 +570,8 @@ export const getDashboardOverview = async (req, res) => {
                 `SELECT COUNT(*)::int AS "total"
                  FROM gram_panchayat_master gp
                  JOIN block_master b ON b."id" = gp."blockId"
-                 JOIN district_master d ON d."id" = b."districtId"
+                 JOIN sub_district_master sd ON sd."id" = b."subDistrictId"
+                 JOIN district_master d ON d."id" = sd."districtId"
                  JOIN state_master s ON s."id" = d."stateId"
                  WHERE ${gpConds.join(" AND ")}`,
                 { replacements: filters, type: QueryTypes.SELECT }
@@ -528,6 +637,7 @@ export const getDashboardOverview = async (req, res) => {
                     { model: roleModel, as: "role", attributes: ["id", "name"] },
                     { model: stateModel, as: "state", attributes: ["id", "stateName"] },
                     { model: districtModel, as: "district", attributes: ["id", "name"] },
+                    { model: subDistrictModel, as: "subDistrict", attributes: ["id", "name"] },
                     { model: blockModel, as: "block", attributes: ["id", "name"] },
                     { model: gramPanchayatModel, as: "gramPanchayat", attributes: ["id", "name"] },
                     { model: villageMasterModel, as: "village", attributes: ["id", "name"] },
@@ -549,12 +659,14 @@ export const getDashboardOverview = async (req, res) => {
                 countries: toNum(countryRow?.total),
                 states: toNum(stateRow?.total),
                 districts: toNum(districtRow?.total),
+                subDistricts: toNum(subDistrictRow?.total),
                 blocks: toNum(blockRow?.total),
                 gramPanchayats: toNum(gpRow?.total),
                 villages: toNum(villageAgg?.total),
                 geoCoverage: {
                     statesWithGeojson: toNum(stateRow?.withGeojson),
                     districtsWithGeojson: toNum(districtRow?.withGeojson),
+                    subDistrictsWithGeojson: toNum(subDistrictRow?.withGeojson),
                     blocksWithGeojson: toNum(blockRow?.withGeojson),
                     villagesWithGeojson: toNum(villageAgg?.withGeojson),
                 },
@@ -627,16 +739,19 @@ export const getDashboardMap = async (req, res) => {
         if (rawLimit !== null && (!Number.isInteger(rawLimit) || rawLimit < 1)) {
             return ResponseService.badRequest(res, "limit must be a positive integer");
         }
-        const hasVillageParent = Boolean(filters.districtId || filters.blockId || filters.gramPanchayatId || filters.villageId);
+        const hasVillageParent = Boolean(filters.districtId || filters.subDistrictId || filters.blockId || filters.gramPanchayatId || filters.villageId);
         const villageLimit = hasVillageParent ? rawLimit : Math.min(rawLimit || 1000, 5000);
 
         if (level === "all") {
-            const [states, districts, blocks, villages] = await Promise.all([
+            const [states, districts, subDistricts, blocks, villages] = await Promise.all([
                 fetchMapLayer("state", filters, rawLimit),
-                filters.stateId || filters.districtId || filters.blockId || filters.villageId
+                filters.stateId || filters.districtId || filters.subDistrictId || filters.blockId || filters.villageId
                     ? fetchMapLayer("district", filters, rawLimit)
                     : { type: "FeatureCollection", features: [] },
-                filters.districtId || filters.blockId || filters.villageId
+                filters.districtId || filters.subDistrictId || filters.blockId || filters.villageId
+                    ? fetchMapLayer("subdistrict", filters, rawLimit)
+                    : { type: "FeatureCollection", features: [] },
+                filters.subDistrictId || filters.blockId || filters.villageId
                     ? fetchMapLayer("block", filters, rawLimit)
                     : { type: "FeatureCollection", features: [] },
                 filters.blockId || filters.gramPanchayatId || filters.villageId
@@ -647,6 +762,7 @@ export const getDashboardMap = async (req, res) => {
                 activeLevel: resolveActiveLevel(filters),
                 states,
                 districts,
+                subDistricts,
                 blocks,
                 villages,
             });

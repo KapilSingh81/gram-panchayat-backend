@@ -5,6 +5,7 @@ import { dbConnect } from "../config/db.config.js";
 import { toIST } from "../utils/dateFormate.js";
 import stateModel from "./stateModel.js";
 import districtModel from "./districtModel.js";
+import subDistrictModel from "./subDistrictModel.js";
 import blockModel from "./blockModel.js";
 import gramPanchayatModel from "./gramPanchayatModel.js";
 import { encryptPii, decryptPii } from "../utils/helper.js";
@@ -49,6 +50,7 @@ const spocMasterModel = dbConnect.define("spoc_master", {
     },
     stateId: { type: DataTypes.UUID, allowNull: true },
     districtId: { type: DataTypes.UUID, allowNull: true },
+    subDistrictId: { type: DataTypes.UUID, allowNull: true },
     blockId: { type: DataTypes.UUID, allowNull: true },
     gramPanchayatId: { type: DataTypes.UUID, allowNull: true },
     villageIds: {
@@ -112,6 +114,7 @@ spocMasterModel.beforeUpdate(protectSpocPii);
 
 spocMasterModel.belongsTo(stateModel, { foreignKey: "stateId", as: "state" });
 spocMasterModel.belongsTo(districtModel, { foreignKey: "districtId", as: "district" });
+spocMasterModel.belongsTo(subDistrictModel, { foreignKey: "subDistrictId", as: "subDistrict" });
 spocMasterModel.belongsTo(blockModel, { foreignKey: "blockId", as: "block" });
 spocMasterModel.belongsTo(gramPanchayatModel, { foreignKey: "gramPanchayatId", as: "gramPanchayat" });
 

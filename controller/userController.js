@@ -6,6 +6,7 @@ import userModel, { SPOC_TYPES, GENDERS } from "../model/userModel.js";
 import { roleModel } from "../model/roleModel.js";
 import stateModel from "../model/stateModel.js";
 import districtModel from "../model/districtModel.js";
+import subDistrictModel from "../model/subDistrictModel.js";
 import blockModel from "../model/blockModel.js";
 import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
@@ -75,7 +76,8 @@ const requireFields = (body, current, labels) => {
 const LEVELS = [
     { key: "villageId", model: villageMasterModel, parent: "gramPanchayatId", softDelete: true, label: "Village" },
     { key: "gramPanchayatId", model: gramPanchayatModel, parent: "blockId", softDelete: true, label: "Gram panchayat" },
-    { key: "blockId", model: blockModel, parent: "districtId", label: "Block" },
+    { key: "blockId", model: blockModel, parent: "subDistrictId", label: "Block" },
+    { key: "subDistrictId", model: subDistrictModel, parent: "districtId", label: "Sub-district" },
     { key: "districtId", model: districtModel, parent: "stateId", label: "District" },
     { key: "stateId", model: stateModel, parent: null, label: "State" },
 ];
@@ -187,7 +189,7 @@ const buildSpoc = async (body, current) => {
     if (!SPOC_TYPES.includes(spocType)) return { error: `spocType must be one of ${SPOC_TYPES.join(", ")}` };
 
     const loc = await resolveLocation(
-        locationInput(body, current, ["stateId", "districtId", "blockId", "gramPanchayatId"])
+        locationInput(body, current, ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId"])
     );
     if (!loc.ids) return loc;
     if (!loc.ids.blockId && !loc.ids.gramPanchayatId) {
@@ -230,6 +232,7 @@ const buildSpoc = async (body, current) => {
             spocType,
             stateId: loc.ids.stateId,
             districtId: loc.ids.districtId,
+            subDistrictId: loc.ids.subDistrictId,
             blockId: loc.ids.blockId,
             gramPanchayatId: loc.ids.gramPanchayatId,
             villageIds,
@@ -318,11 +321,11 @@ const buildVillager = async (body, current, files) => {
 
     // Location is required (gramPanchayatId is optional for block-wise villages)
     const loc = await resolveLocation(
-        locationInput(body, current, ["stateId", "districtId", "blockId", "gramPanchayatId", "villageId"])
+        locationInput(body, current, ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId", "villageId"])
     );
     if (!loc.ids) return loc;
-    if (["stateId", "districtId", "blockId", "villageId"].some((k) => !loc.ids[k])) {
-        return { error: "State, district, block and village are required" };
+    if (["stateId", "districtId", "subDistrictId", "blockId", "villageId"].some((k) => !loc.ids[k])) {
+        return { error: "State, district, sub-district, block and village are required" };
     }
 
     // Villager ID format
@@ -404,12 +407,13 @@ const position = (model, record, parentField) => {
     });
 };
 
-// S{state}D{district}B{block}G{gram panchayat}V{village}-{serial}, e.g. S1D1B1G1V1-0001
+// S{state}D{district}SD{subDistrict}B{block}G{gram panchayat}V{village}-{serial}, e.g. S1D1SD1B1G1V1-0001
 const generateVillagerCode = async (records) => {
-    const [s, d, b, g, v] = await Promise.all([
+    const [s, d, sd, b, g, v] = await Promise.all([
         position(stateModel, records.stateId, null),
         position(districtModel, records.districtId, "stateId"),
-        position(blockModel, records.blockId, "districtId"),
+        position(subDistrictModel, records.subDistrictId, "districtId"),
+        position(blockModel, records.blockId, "subDistrictId"),
         records.gramPanchayatId
             ? position(gramPanchayatModel, records.gramPanchayatId, "blockId")
             : Promise.resolve(0),
@@ -421,7 +425,7 @@ const generateVillagerCode = async (records) => {
     const serial = (await userModel.count({
         where: { villageId: records.villageId.id, villagerCode: { [Op.ne]: null } },
     })) + 1;
-    return `S${s}D${d}B${b}G${g}V${v}-${String(serial).padStart(4, "0")}`;
+    return `S${s}D${d}SD${sd}B${b}G${g}V${v}-${String(serial).padStart(4, "0")}`;
 };
 
 /* --------------------------------- reads --------------------------------- */
@@ -430,6 +434,7 @@ const READ_INCLUDE = [
     { model: roleModel, as: "role", attributes: ["id", "name"] },
     { model: stateModel, as: "state" },
     { model: districtModel, as: "district" },
+    { model: subDistrictModel, as: "subDistrict" },
     { model: blockModel, as: "block" },
     { model: gramPanchayatModel, as: "gramPanchayat", attributes: ["id", "name"] },
     { model: villageMasterModel, as: "village", attributes: ["id", "name"] },
@@ -463,7 +468,7 @@ export const listUsers = async (req, res) => {
             where.roleId = role.id;
         }
 
-        for (const key of ["stateId", "districtId", "blockId", "gramPanchayatId"]) {
+        for (const key of ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId"]) {
             if (req.query[key]) {
                 if (!UUID_REGEX.test(req.query[key])) return ResponseService.badRequest(res, `Invalid ${key}`);
                 where[key] = req.query[key];

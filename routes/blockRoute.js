@@ -8,7 +8,7 @@ const blockRouter = express.Router();
  * @swagger
  * tags:
  *   name: Block
- *   description: Block master APIs (district wise)
+ *   description: Block master APIs (sub-district wise)
  */
 
 /**
@@ -23,9 +23,9 @@ const blockRouter = express.Router();
  *         application/json:
  *           schema:
  *             type: object
- *             required: [districtId, name]
+ *             required: [subDistrictId, name]
  *             properties:
- *               districtId:
+ *               subDistrictId:
  *                 type: string
  *                 format: uuid
  *               name:
@@ -40,7 +40,7 @@ const blockRouter = express.Router();
  *       400:
  *         description: Validation error or block already exists
  *       404:
- *         description: District not found
+ *         description: Sub-district not found
  */
 blockRouter.post('/create', Auth, createBlock);
 
@@ -48,11 +48,11 @@ blockRouter.post('/create', Auth, createBlock);
  * @swagger
  * /api/block/list:
  *   get:
- *     summary: Get blocks (optionally of one district)
+ *     summary: Get blocks (optionally of one sub-district)
  *     tags: [Block]
  *     parameters:
  *       - in: query
- *         name: districtId
+ *         name: subDistrictId
  *         schema:
  *           type: string
  *           format: uuid
@@ -60,7 +60,7 @@ blockRouter.post('/create', Auth, createBlock);
  *       200:
  *         description: List of blocks
  *       400:
- *         description: Invalid district id
+ *         description: Invalid sub-district id
  */
 blockRouter.get('/list', Auth, getBlockData);
 
@@ -85,7 +85,7 @@ blockRouter.get('/list', Auth, getBlockData);
  *             type: object
  *             required: [name]
  *             properties:
- *               districtId:
+ *               subDistrictId:
  *                 type: string
  *                 format: uuid
  *               name:
@@ -99,7 +99,7 @@ blockRouter.get('/list', Auth, getBlockData);
  *       400:
  *         description: Validation error or duplicate block
  *       404:
- *         description: Block or district not found
+ *         description: Block or sub-district not found
  */
 blockRouter.put('/update/:id', Auth, updateBlock);
 

@@ -14,9 +14,17 @@ const gramPanchayatModel = dbConnect.define("gram_panchayat_master", {
         type: DataTypes.STRING,
         allowNull: false,
     },
+    code: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     blockId: {
         type: DataTypes.UUID,
         allowNull: false,
+    },
+    geojson: {
+        type: DataTypes.JSONB,
+        allowNull: true,
     },
     status: {
         type: DataTypes.BOOLEAN,
@@ -43,6 +51,8 @@ const gramPanchayatModel = dbConnect.define("gram_panchayat_master", {
 {
     tableName: "gram_panchayat_master",
     timestamps: true,
+    defaultScope: { attributes: { exclude: ["geojson"] } },
+    scopes: { withGeojson: {} },
 });
 
 gramPanchayatModel.belongsTo(blockModel, { foreignKey: "blockId", as: "block" });
