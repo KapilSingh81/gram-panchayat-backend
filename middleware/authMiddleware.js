@@ -40,6 +40,7 @@ const Auth = async (req, res, next) => {
 
         req.userId = decoded.id;
         req.roleId = decoded.roleId;
+        req.userRole = decoded.role || null;
         next();
     } catch (error) {
         console.log(error);

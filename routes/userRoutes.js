@@ -274,10 +274,10 @@ userRouter.put('/villager/update/:id', Auth, uploadVillagerFiles, updateVillager
  * @swagger
  * /api/user/list:
  *   get:
- *     summary: List all users (optionally filtered by role and location)
+ *     summary: List users (optionally filtered by role, location, status, and search; SPOC login automatically scopes to villagers in SPOC's assigned villages)
  *     tags: [User]
  *     parameters:
- *       - { in: query, name: role, schema: { type: string, enum: [admin, spoc, stakeholder, villager] }, description: Optional. Omit to get all users. }
+ *       - { in: query, name: role, schema: { type: string, enum: [admin, spoc, stakeholder, villager] }, description: Optional. Omit to get all users (SPOC always receives villagers). }
  *       - { in: query, name: stateId, schema: { type: string, format: uuid } }
  *       - { in: query, name: districtId, schema: { type: string, format: uuid } }
  *       - { in: query, name: subDistrictId, schema: { type: string, format: uuid } }
@@ -285,6 +285,8 @@ userRouter.put('/villager/update/:id', Auth, uploadVillagerFiles, updateVillager
  *       - { in: query, name: gramPanchayatId, schema: { type: string, format: uuid } }
  *       - { in: query, name: villageId, schema: { type: string, format: uuid }, description: "SPOCs assigned to this village and villagers living in it." }
  *       - { in: query, name: spocType, schema: { type: string, enum: [SINGLE, MULTIPLE] }, description: Returns only SPOCs of that type. }
+ *       - { in: query, name: status, schema: { type: boolean }, description: Filter by active/inactive status }
+ *       - { in: query, name: search, schema: { type: string }, description: Search by fullName, firstName, lastName, villagerCode, or voterId }
  *     responses:
  *       200: { description: List of users, each with its role }
  *       400: { description: Invalid role or filter }

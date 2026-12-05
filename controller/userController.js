@@ -12,6 +12,7 @@ import gramPanchayatModel from "../model/gramPanchayatModel.js";
 import villageMasterModel from "../model/villageMasterModel.js";
 import ResponseService from "../utils/httpService.js";
 import { maskPhone, maskAadhar, maskUserSensitiveFields, hashPii } from "../utils/helper.js";
+import { requireAuthContext } from "../utils/authContext.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -458,11 +459,27 @@ const attachVillages = async (users) => {
 
 export const listUsers = async (req, res) => {
     try {
+        const auth = req.userId ? await requireAuthContext(req, res) : null;
+        if (req.userId && !auth) return;
+
         const where = { is_deleted: false };
 
-        const roleKey = req.query.role ? String(req.query.role).toLowerCase() : null;
+        let roleKey = req.query.role ? String(req.query.role).toLowerCase() : null;
+        if (roleKey && !isRoleKey(roleKey)) {
+            return ResponseService.badRequest(res, "Invalid role");
+        }
+
+        if (auth?.isSpoc) {
+            if (roleKey && roleKey !== "villager") {
+                return ResponseService.forbidden(res, "SPOC can only view villagers");
+            }
+            roleKey = "villager";
+            if (auth.spocVillageIds.length === 0) {
+                return ResponseService.success(res, "Success", []);
+            }
+        }
+
         if (roleKey) {
-            if (!isRoleKey(roleKey)) return ResponseService.badRequest(res, "Invalid role");
             const role = await getRole(roleKey);
             if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
             where.roleId = role.id;
@@ -478,11 +495,16 @@ export const listUsers = async (req, res) => {
         if (req.query.villageId) {
             const { villageId } = req.query;
             if (!UUID_REGEX.test(villageId)) return ResponseService.badRequest(res, "Invalid villageId");
+            if (auth?.isSpoc && !auth.spocVillageIds.includes(villageId)) {
+                return ResponseService.forbidden(res, "You do not have access to this village");
+            }
             const asSpoc = { villageIds: { [Op.contains]: [villageId] } };
             const asVillager = { villageId };
             if (roleKey === "spoc") Object.assign(where, asSpoc);
             else if (roleKey) Object.assign(where, asVillager);
-            else where[Op.or] = [asSpoc, asVillager]; 
+            else where[Op.or] = [asSpoc, asVillager];
+        } else if (auth?.isSpoc) {
+            where.villageId = { [Op.in]: auth.spocVillageIds };
         }
 
         if (req.query.spocType) {
@@ -490,7 +512,28 @@ export const listUsers = async (req, res) => {
             where.spocType = req.query.spocType;
         }
 
-        const users = await userModel.findAll({ where, include: READ_INCLUDE, order: [["fullName", "ASC"]] });
+        if (req.query.status !== undefined && req.query.status !== "") {
+            if (req.query.status !== "true" && req.query.status !== "false") {
+                return ResponseService.badRequest(res, "Invalid status filter");
+            }
+            where.status = req.query.status === "true";
+        }
+
+        if (req.query.search && String(req.query.search).trim()) {
+            const q = `%${String(req.query.search).trim()}%`;
+            const searchCond = {
+                [Op.or]: [
+                    { fullName: { [Op.iLike]: q } },
+                    { firstName: { [Op.iLike]: q } },
+                    { lastName: { [Op.iLike]: q } },
+                    { villagerCode: { [Op.iLike]: q } },
+                    { voterId: { [Op.iLike]: q } },
+                ],
+            };
+            where[Op.and] = [...(where[Op.and] || []), searchCond];
+        }
+
+        const users = await userModel.findAll({ where, include: READ_INCLUDE, order: [["createdAt", "DESC"], ["fullName", "ASC"]] });
         return ResponseService.success(res, "Success", await attachVillages(users));
     } catch (err) {
         console.error(err.message);
@@ -500,10 +543,17 @@ export const listUsers = async (req, res) => {
 
 export const getUserByRole = async (req, res) => {
     try {
+        const auth = req.userId ? await requireAuthContext(req, res) : null;
+        if (req.userId && !auth) return;
+
         const roleKey = String(req.params.role || "").toLowerCase();
         if (!isRoleKey(roleKey)) return ResponseService.badRequest(res, "Invalid role");
         const { id } = req.params;
         if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
+
+        if (auth?.isSpoc && roleKey !== "villager" && !(roleKey === "spoc" && id === auth.user.id)) {
+            return ResponseService.forbidden(res, "SPOC can only view villagers in assigned villages");
+        }
 
         const role = await getRole(roleKey);
         if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
@@ -513,6 +563,10 @@ export const getUserByRole = async (req, res) => {
             include: READ_INCLUDE,
         });
         if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
+
+        if (auth?.isSpoc && roleKey === "villager" && !auth.spocVillageIds.includes(user.villageId)) {
+            return ResponseService.forbidden(res, "You do not have access to this villager");
+        }
 
         const data = roleKey === "spoc"
             ? (await attachVillages([user]))[0]
@@ -529,11 +583,39 @@ export const getUserByRole = async (req, res) => {
 export const createUserByRole = (roleKey) => async (req, res) => {
     let saved = false;
     try {
+        const auth = req.userId ? await requireAuthContext(req, res) : null;
+        if (req.userId && !auth) return;
+
+        if (auth) {
+            if (auth.isSpoc && roleKey !== "villager") {
+                return ResponseService.forbidden(res, "SPOC can only create villagers");
+            }
+            if (!auth.isAdmin && !auth.isSpoc) {
+                return ResponseService.forbidden(res, "You do not have permission to create users");
+            }
+        }
+
         const role = await getRole(roleKey);
         if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
 
-        const built = await BUILDERS[roleKey](req.body, null, req.files);
+        let requestBody = req.body;
+        if (auth?.isSpoc && roleKey === "villager") {
+            if (auth.spocVillageIds.length === 0) {
+                return ResponseService.forbidden(res, "No villages are assigned to your SPOC account");
+            }
+            if (!requestBody.villageId && auth.spocVillageIds.length === 1) {
+                requestBody = { ...requestBody, villageId: auth.spocVillageIds[0] };
+            } else if (requestBody.villageId && !auth.spocVillageIds.includes(requestBody.villageId)) {
+                return ResponseService.forbidden(res, "You can only add villagers in your assigned villages");
+            }
+        }
+
+        const built = await BUILDERS[roleKey](requestBody, null, req.files);
         if (!built.values) return sendFailure(res, built);
+
+        if (auth?.isSpoc && roleKey === "villager" && !auth.spocVillageIds.includes(built.values.villageId)) {
+            return ResponseService.forbidden(res, "You can only add villagers in your assigned villages");
+        }
 
         const values = { ...built.values };
         if (built.manualCode) values.villagerCode = built.manualCode;
@@ -571,6 +653,18 @@ export const createUserByRole = (roleKey) => async (req, res) => {
 export const updateUserByRole = (roleKey) => async (req, res) => {
     let saved = false;
     try {
+        const auth = req.userId ? await requireAuthContext(req, res) : null;
+        if (req.userId && !auth) return;
+
+        if (auth) {
+            if (auth.isSpoc && roleKey !== "villager") {
+                return ResponseService.forbidden(res, "SPOC can only update villagers");
+            }
+            if (!auth.isAdmin && !auth.isSpoc) {
+                return ResponseService.forbidden(res, "You do not have permission to update users");
+            }
+        }
+
         const { id } = req.params;
         if (!id) return ResponseService.badRequest(res, "User id is required");
         if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
@@ -581,9 +675,17 @@ export const updateUserByRole = (roleKey) => async (req, res) => {
         const user = await userModel.findOne({ where: { id, roleId: role.id, is_deleted: false } });
         if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
 
+        if (auth?.isSpoc && !auth.spocVillageIds.includes(user.villageId)) {
+            return ResponseService.forbidden(res, "You can only update villagers in your assigned villages");
+        }
+
         const current = user.get({ plain: true });
         const built = await BUILDERS[roleKey](req.body, current, req.files);
         if (!built.values) return sendFailure(res, built);
+
+        if (auth?.isSpoc && !auth.spocVillageIds.includes(built.values.villageId)) {
+            return ResponseService.forbidden(res, "You cannot move a villager outside your assigned villages");
+        }
 
         const values = { ...built.values };
         if (built.manualCode) values.villagerCode = built.manualCode;
@@ -610,8 +712,21 @@ export const updateUserByRole = (roleKey) => async (req, res) => {
 
 export const deleteUserByRole = async (req, res) => {
     try {
+        const auth = req.userId ? await requireAuthContext(req, res) : null;
+        if (req.userId && !auth) return;
+
         const roleKey = String(req.params.role || "").toLowerCase();
         if (!isRoleKey(roleKey)) return ResponseService.badRequest(res, "Invalid role");
+
+        if (auth) {
+            if (auth.isSpoc && roleKey !== "villager") {
+                return ResponseService.forbidden(res, "SPOC can only delete villagers");
+            }
+            if (!auth.isAdmin && !auth.isSpoc) {
+                return ResponseService.forbidden(res, "You do not have permission to delete users");
+            }
+        }
+
         const { id } = req.params;
         if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
 
@@ -620,6 +735,10 @@ export const deleteUserByRole = async (req, res) => {
 
         const user = await userModel.findOne({ where: { id, roleId: role.id, is_deleted: false } });
         if (!user) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} not found`);
+
+        if (auth?.isSpoc && !auth.spocVillageIds.includes(user.villageId)) {
+            return ResponseService.forbidden(res, "You can only delete villagers in your assigned villages");
+        }
 
         await user.update({ is_deleted: true });
         return ResponseService.success(res, `${ROLE_NAMES[roleKey]} deleted successfully`);

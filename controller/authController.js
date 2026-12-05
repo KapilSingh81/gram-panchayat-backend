@@ -1,8 +1,9 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
-import { Op, fn, col, where as sqlWhere } from "sequelize";
+import { Op } from "sequelize";
 import userModel from "../model/userModel.js";
 import { roleModel } from "../model/roleModel.js";
+import villageMasterModel from "../model/villageMasterModel.js";
 import ResponseService from "../utils/httpService.js";
 import { revokedTokenModel } from "../model/revokedTokenModel.js";
 import { hashToken, maskUserSensitiveFields } from "../utils/helper.js";
@@ -43,7 +44,15 @@ export const login = async (req, res) => {
             },
         );
 
-        const { password: _password, ...safeUser } = user.toJSON();
+        const { password: _password, aadharHash: _aadharHash, ...safeUser } = user.toJSON();
+        if (Array.isArray(safeUser.villageIds) && safeUser.villageIds.length > 0) {
+            const villages = await villageMasterModel.findAll({
+                where: { id: safeUser.villageIds, is_deleted: false },
+                attributes: ["id", "name", "village_code", "gramPanchayatId", "blockId"],
+                order: [["name", "ASC"]],
+            });
+            safeUser.villages = villages;
+        }
         return ResponseService.success(res, "Login successfully", {
             user: maskUserSensitiveFields(safeUser),
             token,

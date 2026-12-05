@@ -16,6 +16,9 @@ import userRouter from './routes/userRoutes.js';
 import authRouter from './routes/authRoutes.js';
 import commonRouter from './routes/commonRoutes.js';
 import dashboardRouter from './routes/dashboardRoutes.js';
+import categoryRouter from './routes/categoryRoutes.js';
+import spocPortalRouter from './routes/spocPortalRoutes.js';
+import serviceIssueRouter from './routes/serviceIssueRoutes.js';
 
 
 const app = express();
@@ -37,6 +40,9 @@ app.use('/api/user', userRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/common', commonRouter);
 app.use('/api/dashboard', dashboardRouter);
+app.use('/api/category', categoryRouter);
+app.use('/api/spoc', spocPortalRouter);
+app.use('/api/service-issue', serviceIssueRouter);
 
 dbConnect.sync()
     .then(() => console.log('Database synced'))

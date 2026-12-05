@@ -8,6 +8,7 @@ import {
     getGramPanchayatDdl,
     getVillageDdl,
     getRoleDdl,
+    getCategoryDdl,
 } from '../controller/commonController.js';
 import Auth from '../middleware/authMiddleware.js';
 
@@ -169,5 +170,17 @@ commonRouter.get('/village-ddl', Auth, getVillageDdl);
  *         description: Role dropdown list
  */
 commonRouter.get('/role-ddl', Auth, getRoleDdl);
+
+/**
+ * @swagger
+ * /api/common/category-ddl:
+ *   get:
+ *     summary: Get active services/categories dropdown list
+ *     tags: [Common]
+ *     responses:
+ *       200:
+ *         description: Category/Service dropdown list
+ */
+commonRouter.get('/category-ddl', Auth, getCategoryDdl);
 
 export default commonRouter;
