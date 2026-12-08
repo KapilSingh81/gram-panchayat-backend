@@ -15,8 +15,16 @@ export const login = async (req, res) => {
             return ResponseService.badRequest(res, "Username and password are required");
         }
 
+        const trimmedLogin = username.trim();
         const candidates = await userModel.scope("withPassword").findAll({
-            where: { username: username.trim(), is_deleted: false },
+            where: {
+                is_deleted: false,
+                [Op.or]: [
+                    { username: { [Op.iLike]: trimmedLogin } },
+                    { email: { [Op.iLike]: trimmedLogin } },
+                    { villagerCode: { [Op.iLike]: trimmedLogin } },
+                ],
+            },
             include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
         });
 

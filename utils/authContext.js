@@ -31,6 +31,7 @@ export const requireAuthContext = async (req, res) => {
         roleKey,
         isAdmin: roleKey === "admin",
         isSpoc: roleKey === "spoc",
+        isVillager: roleKey === "villager",
         spocVillageIds,
     };
 };

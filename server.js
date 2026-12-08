@@ -19,6 +19,8 @@ import dashboardRouter from './routes/dashboardRoutes.js';
 import categoryRouter from './routes/categoryRoutes.js';
 import spocPortalRouter from './routes/spocPortalRoutes.js';
 import serviceIssueRouter from './routes/serviceIssueRoutes.js';
+import villagerPortalRouter from './routes/villagerPortalRoutes.js';
+import ecommerceRouter from './routes/ecommerceRoutes.js';
 
 
 const app = express();
@@ -26,6 +28,7 @@ const port =  process.env.PORT;
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use('/uploads', express.static('uploads'));
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 app.use('/api/country' , countryRouter);
@@ -43,6 +46,8 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/category', categoryRouter);
 app.use('/api/spoc', spocPortalRouter);
 app.use('/api/service-issue', serviceIssueRouter);
+app.use('/api/villager-portal', villagerPortalRouter);
+app.use('/api/ecommerce', ecommerceRouter);
 
 dbConnect.sync()
     .then(() => console.log('Database synced'))
