@@ -1,6 +1,7 @@
 // controller/userController.js
 import fs from "fs";
 import path from "path";
+import bcrypt from "bcrypt";
 import { Op, fn, col, where as sqlWhere } from "sequelize";
 import userModel, { SPOC_TYPES, GENDERS } from "../model/userModel.js";
 import { roleModel } from "../model/roleModel.js";
@@ -48,9 +49,31 @@ const omitPassword = (user) => {
 };
 
 const toStoredPath = (file) => `/${file.path.replace(/\\/g, "/")}`;
-const removeFile = (stored) => stored && fs.unlink(path.join(process.cwd(), stored), () => { });
+const removeFile = (stored) => stored && fs.unlink(path.join(process.cwd(), stored.replace(/^\/+/, "")), () => { });
 const removeUploaded = (files) =>
     Object.values(files || {}).flat().forEach((f) => fs.unlink(f.path, () => { }));
+const getUploadedPhoto = (files) => files?.photograph?.[0] || files?.profileImage?.[0] || null;
+const resolvePhotoValue = (body, current, files) => {
+    const photo = getUploadedPhoto(files);
+    if (photo) return toStoredPath(photo);
+    if (parseBool(body?.removePhotograph, false)) return null;
+    return current?.photograph ?? null;
+};
+const parseUuidList = (raw) => {
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw !== "string") return raw;
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+        try {
+            const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) return parsed;
+        } catch {
+            return null;
+        }
+    }
+    return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+};
 
 const sendFailure = (res, result) =>
     result.notFound
@@ -172,15 +195,23 @@ const buildAccount = (body, current, opts) => {
 /* --------------------------- role payload builders --------------------------- */
 // Each returns { error | notFound } or { values, records?, manualCode? }
 
-const buildAdmin = async (body, current) => {
+const buildAdmin = async (body, current, files) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: false });
     if (account.error) return account;
     const named = requireFields(body, current, { fullName: "Full name" });
     if (named.error) return named;
-    return { values: { ...named.values, ...account.values } };
+    return {
+        values: {
+            ...named.values,
+            ...account.values,
+            organization: pickText(body, "organization", current),
+            designation: pickText(body, "designation", current),
+            photograph: resolvePhotoValue(body, current, files),
+        },
+    };
 };
 
-const buildSpoc = async (body, current) => {
+const buildSpoc = async (body, current, files) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: true });
     if (account.error) return account;
     const named = requireFields(body, current, { fullName: "Full name" });
@@ -197,7 +228,13 @@ const buildSpoc = async (body, current) => {
         return { error: "Block id or gram panchayat id is required" };
     }
 
-    const rawVillages = pickRaw(body, "villageIds", current);
+    const rawVillagesInput =
+        body.villageIds !== undefined
+            ? body.villageIds
+            : body["villageIds[]"] !== undefined
+                ? body["villageIds[]"]
+                : current?.villageIds;
+    const rawVillages = parseUuidList(rawVillagesInput);
     if (!Array.isArray(rawVillages) || rawVillages.length === 0) return { error: "Select at least one village" };
     if (rawVillages.some((id) => typeof id !== "string" || !UUID_REGEX.test(id))) {
         return { error: "villageIds must be an array of valid village ids" };
@@ -237,11 +274,12 @@ const buildSpoc = async (body, current) => {
             blockId: loc.ids.blockId,
             gramPanchayatId: loc.ids.gramPanchayatId,
             villageIds,
+            photograph: resolvePhotoValue(body, current, files),
         },
     };
 };
 
-const buildStakeholder = async (body, current) => {
+const buildStakeholder = async (body, current, files) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: true });
     if (account.error) return account;
     const required = requireFields(body, current, {
@@ -261,6 +299,7 @@ const buildStakeholder = async (body, current) => {
             ...account.values,
             stateId: loc.ids.stateId,
             districtId: loc.ids.districtId,
+            photograph: resolvePhotoValue(body, current, files),
         },
     };
 };
@@ -339,9 +378,8 @@ const buildVillager = async (body, current, files) => {
     }
 
     // Files
-    const photo = files?.photograph?.[0];
     const doc = files?.documentFile?.[0];
-    const photograph = photo ? toStoredPath(photo) : current?.photograph ?? null;
+    const photograph = resolvePhotoValue(body, current, files);
     const documentFile = doc ? toStoredPath(doc) : current?.documentFile ?? null;
     const documentType = pickText(body, "documentType", current);
     if (documentFile && !documentType) return { error: "Document type is required when a document is uploaded" };
@@ -364,6 +402,30 @@ const buildVillager = async (body, current, files) => {
             documentType,
             photograph,
             documentFile,
+            ...loc.ids,
+        },
+    };
+};
+
+const buildCustomRoleUser = async (body, current, files) => {
+    const account = buildAccount(body, current, { emailRequired: true, usernameRequired: false });
+    if (account.error) return account;
+    const named = requireFields(body, current, { fullName: "Full name" });
+    if (named.error) return named;
+
+    const loc = await resolveLocation(
+        locationInput(body, current, ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId", "villageId"])
+    );
+    if (!loc.ids) return loc;
+
+    return {
+        values: {
+            ...named.values,
+            ...account.values,
+            organization: pickText(body, "organization", current),
+            designation: pickText(body, "designation", current),
+            address: pickText(body, "address", current),
+            photograph: resolvePhotoValue(body, current, files),
             ...loc.ids,
         },
     };
@@ -483,6 +545,10 @@ export const listUsers = async (req, res) => {
             const role = await getRole(roleKey);
             if (!role) return ResponseService.notFound(res, `${ROLE_NAMES[roleKey]} role not found`);
             where.roleId = role.id;
+        } else if (req.query.roleId) {
+            if (!UUID_REGEX.test(req.query.roleId)) return ResponseService.badRequest(res, "Invalid roleId");
+            if (auth?.isSpoc) return ResponseService.forbidden(res, "SPOC can only view villagers");
+            where.roleId = req.query.roleId;
         }
 
         for (const key of ["stateId", "districtId", "subDistrictId", "blockId", "gramPanchayatId"]) {
@@ -697,9 +763,9 @@ export const updateUserByRole = (roleKey) => async (req, res) => {
         saved = true;
 
         // Drop files that were replaced by new uploads
-        if (roleKey === "villager") {
-            if (current.photograph && current.photograph !== values.photograph) removeFile(current.photograph);
-            if (current.documentFile && current.documentFile !== values.documentFile) removeFile(current.documentFile);
+        if (current.photograph && current.photograph !== values.photograph) removeFile(current.photograph);
+        if (roleKey === "villager" && current.documentFile && current.documentFile !== values.documentFile) {
+            removeFile(current.documentFile);
         }
         return ResponseService.success(res, `${ROLE_NAMES[roleKey]} updated successfully`, omitPassword(user));
     } catch (err) {
@@ -757,3 +823,339 @@ export const updateAdmin = updateUserByRole("admin");
 export const updateSpoc = updateUserByRole("spoc");
 export const updateStakeholder = updateUserByRole("stakeholder");
 export const updateVillager = updateUserByRole("villager");
+
+/* ---------------------- Generic Any-Role User Management ---------------------- */
+
+const resolveRoleRecord = async (body) => {
+    if (body.roleId) {
+        if (!UUID_REGEX.test(String(body.roleId))) return { error: "Invalid roleId" };
+        const role = await roleModel.findOne({ where: { id: body.roleId, is_deleted: false } });
+        if (!role) return { notFound: "Role not found" };
+        return { role };
+    }
+    if (body.role) {
+        const raw = String(body.role).trim();
+        const role = await roleModel.findOne({
+            where: { [Op.and]: [lowerEq("name", raw), { is_deleted: false }] },
+        });
+        if (!role) return { notFound: `Role '${raw}' not found` };
+        return { role };
+    }
+    return { error: "roleId or role is required" };
+};
+
+const hydrateUserResponse = async (userId) => {
+    const full = await userModel.findOne({
+        where: { id: userId, is_deleted: false },
+        include: READ_INCLUDE,
+    });
+    if (!full) return null;
+    return (await attachVillages([full]))[0];
+};
+
+export const createAnyUser = async (req, res) => {
+    let saved = false;
+    try {
+        const auth = await requireAuthContext(req, res);
+        if (!auth) return;
+        if (!auth.isAdmin) {
+            return ResponseService.forbidden(res, "Only Admin can create users across roles");
+        }
+
+        const roleResult = await resolveRoleRecord(req.body);
+        if (!roleResult.role) return sendFailure(res, roleResult);
+
+        const role = roleResult.role;
+        const roleKey = String(role.name || "").trim().toLowerCase();
+        const builder = BUILDERS[roleKey] || buildCustomRoleUser;
+
+        const built = await builder(req.body, null, req.files);
+        if (!built.values) return sendFailure(res, built);
+
+        const values = { ...built.values };
+        if (built.manualCode) values.villagerCode = built.manualCode;
+
+        const duplicate = await findDuplicate(values);
+        if (duplicate) return ResponseService.badRequest(res, duplicate);
+
+        const autoCode = roleKey === "villager" && !built.manualCode;
+        let user;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (autoCode) values.villagerCode = await generateVillagerCode(built.records);
+            try {
+                user = await userModel.create({
+                    ...values,
+                    roleId: role.id,
+                    status: parseBool(req.body.status, true),
+                });
+                break;
+            } catch (err) {
+                const retry = autoCode && err.name === "SequelizeUniqueConstraintError" && attempt < 2;
+                if (!retry) throw err;
+            }
+        }
+
+        saved = true;
+        const hydrated = await hydrateUserResponse(user.id);
+        return ResponseService.created(res, hydrated || omitPassword(user), `${role.name} created successfully`);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    } finally {
+        if (!saved) removeUploaded(req.files);
+    }
+};
+
+export const updateAnyUser = async (req, res) => {
+    let saved = false;
+    try {
+        const auth = await requireAuthContext(req, res);
+        if (!auth) return;
+        if (!auth.isAdmin) {
+            return ResponseService.forbidden(res, "Only Admin can update users");
+        }
+
+        const { id } = req.params;
+        if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
+
+        const user = await userModel.findOne({
+            where: { id, is_deleted: false },
+            include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
+        });
+        if (!user) return ResponseService.notFound(res, "User not found");
+
+        let targetRole = user.role;
+        if (req.body.roleId || req.body.role) {
+            const roleResult = await resolveRoleRecord(req.body);
+            if (!roleResult.role) return sendFailure(res, roleResult);
+            targetRole = roleResult.role;
+        }
+
+        const roleKey = String(targetRole?.name || "").trim().toLowerCase();
+        const builder = BUILDERS[roleKey] || buildCustomRoleUser;
+
+        const current = user.get({ plain: true });
+        const built = await builder(req.body, current, req.files);
+        if (!built.values) return sendFailure(res, built);
+
+        const values = { ...built.values };
+        if (built.manualCode) values.villagerCode = built.manualCode;
+
+        const duplicate = await findDuplicate(values, id);
+        if (duplicate) return ResponseService.badRequest(res, duplicate);
+
+        await user.update({
+            ...values,
+            roleId: targetRole.id,
+            status: parseBool(req.body.status, user.status),
+        });
+        saved = true;
+
+        if (current.photograph && current.photograph !== values.photograph) removeFile(current.photograph);
+        if (roleKey === "villager" && current.documentFile && current.documentFile !== values.documentFile) {
+            removeFile(current.documentFile);
+        }
+
+        const hydrated = await hydrateUserResponse(user.id);
+        return ResponseService.success(res, `${targetRole.name} updated successfully`, hydrated || omitPassword(user));
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    } finally {
+        if (!saved) removeUploaded(req.files);
+    }
+};
+
+export const deleteAnyUser = async (req, res) => {
+    try {
+        const auth = await requireAuthContext(req, res);
+        if (!auth) return;
+        if (!auth.isAdmin) {
+            return ResponseService.forbidden(res, "Only Admin can delete users");
+        }
+
+        const { id } = req.params;
+        if (!UUID_REGEX.test(id)) return ResponseService.badRequest(res, "Invalid user id");
+        if (id === auth.user.id) {
+            return ResponseService.badRequest(res, "You cannot delete your own active account");
+        }
+
+        const user = await userModel.findOne({ where: { id, is_deleted: false } });
+        if (!user) return ResponseService.notFound(res, "User not found");
+
+        await user.update({ is_deleted: true });
+        return ResponseService.success(res, "User deleted successfully");
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    }
+};
+
+/* ------------------------- Self-Service Profile ------------------------- */
+
+export const getMyProfile = async (req, res) => {
+    try {
+        const auth = await requireAuthContext(req, res);
+        if (!auth) return;
+
+        const profile = await hydrateUserResponse(auth.user.id);
+        if (!profile) return ResponseService.notFound(res, "Profile not found");
+        return ResponseService.success(res, "Profile fetched successfully", profile);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    }
+};
+
+export const updateMyProfile = async (req, res) => {
+    let saved = false;
+    try {
+        const auth = await requireAuthContext(req, res);
+        if (!auth) return;
+
+        const user = await userModel.scope("withPassword").findOne({
+            where: { id: auth.user.id, is_deleted: false },
+            include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
+        });
+        if (!user) return ResponseService.notFound(res, "User not found");
+
+        const current = user.get({ plain: true });
+        const roleKey = auth.roleKey;
+        const body = req.body || {};
+
+        const rawPhone = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : body.phoneNumber;
+        const phoneNumber = rawPhone === maskPhone(current.phoneNumber)
+            ? current.phoneNumber
+            : pickText(body, "phoneNumber", current);
+        if (!phoneNumber || !PHONE_REGEX.test(phoneNumber)) {
+            return ResponseService.badRequest(res, "Phone number must be 10 digits");
+        }
+
+        const email = pickText(body, "email", current);
+        if (!email && roleKey !== "villager") {
+            return ResponseService.badRequest(res, "Email is required");
+        }
+        if (email && !EMAIL_REGEX.test(email)) {
+            return ResponseService.badRequest(res, "Invalid email");
+        }
+
+        const username = pickText(body, "username", current);
+        if (!username && (roleKey === "spoc" || roleKey === "stakeholder")) {
+            return ResponseService.badRequest(res, "Username is required");
+        }
+
+        const updates = {
+            phoneNumber,
+            email: email ? email.toLowerCase() : null,
+            username,
+            photograph: resolvePhotoValue(body, current, req.files),
+        };
+
+        if (roleKey === "villager") {
+            const firstName = pickText(body, "firstName", current);
+            const lastName = pickText(body, "lastName", current);
+            const fallbackFullName = pickText(body, "fullName", current);
+            if (firstName && lastName) {
+                updates.firstName = firstName;
+                updates.lastName = lastName;
+                updates.fullName = `${firstName} ${lastName}`;
+            } else if (fallbackFullName) {
+                updates.fullName = fallbackFullName;
+            } else {
+                return ResponseService.badRequest(res, "First name and last name are required");
+            }
+
+            if (body.fatherHusbandName !== undefined) {
+                const fh = pickText(body, "fatherHusbandName", current);
+                if (!fh) return ResponseService.badRequest(res, "Father/Husband name is required");
+                updates.fatherHusbandName = fh;
+            }
+            if (body.gender !== undefined) {
+                const gender = String(body.gender || "").toUpperCase();
+                if (!GENDERS.includes(gender)) {
+                    return ResponseService.badRequest(res, `Gender must be one of ${GENDERS.join(", ")}`);
+                }
+                updates.gender = gender;
+            }
+            if (body.dateOfBirth !== undefined) {
+                const dobText = pickText(body, "dateOfBirth", current);
+                if (dobText) {
+                    const dob = new Date(`${dobText}T00:00:00Z`);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(dobText) || Number.isNaN(dob.getTime()) || dob.toISOString().slice(0, 10) !== dobText) {
+                        return ResponseService.badRequest(res, "Date of birth must be a valid YYYY-MM-DD date");
+                    }
+                    if (dob > new Date()) {
+                        return ResponseService.badRequest(res, "Date of birth cannot be in the future");
+                    }
+                    updates.dateOfBirth = dobText;
+                    updates.age = calcAge(dob);
+                } else {
+                    updates.dateOfBirth = null;
+                }
+            }
+            if (body.religion !== undefined) updates.religion = pickText(body, "religion", current);
+            if (body.category !== undefined) {
+                const cat = pickText(body, "category", current);
+                if (!cat) return ResponseService.badRequest(res, "Category is required");
+                updates.category = cat;
+            }
+            if (body.caste !== undefined) updates.caste = pickText(body, "caste", current);
+            if (body.voterId !== undefined) updates.voterId = pickText(body, "voterId", current);
+            if (body.address !== undefined) updates.address = pickText(body, "address", current);
+            if (body.khasraNumber !== undefined) updates.khasraNumber = pickText(body, "khasraNumber", current);
+        } else {
+            const fullName = pickText(body, "fullName", current);
+            if (!fullName) return ResponseService.badRequest(res, "Full name is required");
+            updates.fullName = fullName;
+
+            if (roleKey === "stakeholder") {
+                const organization = pickText(body, "organization", current);
+                const designation = pickText(body, "designation", current);
+                if (!organization) return ResponseService.badRequest(res, "Organization is required");
+                if (!designation) return ResponseService.badRequest(res, "Designation is required");
+                updates.organization = organization;
+                updates.designation = designation;
+            } else {
+                if (body.organization !== undefined) updates.organization = pickText(body, "organization", current);
+                if (body.designation !== undefined) updates.designation = pickText(body, "designation", current);
+                if (body.address !== undefined) updates.address = pickText(body, "address", current);
+            }
+        }
+
+        const nextPassword = body.newPassword ?? body.password;
+        if (!isBlank(nextPassword)) {
+            const pwd = String(nextPassword);
+            if (pwd.length < MIN_PASSWORD_LENGTH) {
+                return ResponseService.badRequest(res, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+            }
+            if (body.confirmPassword !== undefined && pwd !== body.confirmPassword) {
+                return ResponseService.badRequest(res, "Password and confirm password do not match");
+            }
+            if (!isBlank(body.currentPassword)) {
+                const validCurrent = await bcrypt.compare(String(body.currentPassword), user.password);
+                if (!validCurrent) {
+                    return ResponseService.badRequest(res, "Current password is incorrect");
+                }
+            }
+            updates.password = pwd;
+        }
+
+        const duplicate = await findDuplicate(updates, user.id);
+        if (duplicate) return ResponseService.badRequest(res, duplicate);
+
+        await user.update(updates);
+        saved = true;
+
+        if (current.photograph && current.photograph !== updates.photograph) {
+            removeFile(current.photograph);
+        }
+
+        const hydrated = await hydrateUserResponse(user.id);
+        return ResponseService.success(res, "Profile updated successfully", hydrated);
+    } catch (err) {
+        console.error(err.message);
+        return ResponseService.error(res, err.message);
+    } finally {
+        if (!saved) removeUploaded(req.files);
+    }
+};

@@ -2,10 +2,12 @@ import express from 'express';
 import {
     createAdmin, createSpoc, createStakeholder, createVillager,
     updateAdmin, updateSpoc, updateStakeholder, updateVillager,
-     getUserByRole, deleteUserByRole,
+    getUserByRole, deleteUserByRole,
     listUsers,
+    createAnyUser, updateAnyUser, deleteAnyUser,
+    getMyProfile, updateMyProfile,
 } from '../controller/userController.js';
-import { uploadVillagerFiles } from '../middleware/uploadMiddleware.js';
+import { uploadVillagerFiles, uploadProfileImage } from '../middleware/uploadMiddleware.js';
 import Auth from '../middleware/authMiddleware.js';
 
 const userRouter = express.Router();
@@ -118,7 +120,7 @@ const userRouter = express.Router();
  *       400: { description: Validation error or duplicate email/username }
  *       404: { description: Admin role not found }
  */
-userRouter.post('/admin/create', createAdmin);
+userRouter.post('/admin/create', uploadProfileImage, createAdmin);
 
 /**
  * @swagger
@@ -139,7 +141,7 @@ userRouter.post('/admin/create', createAdmin);
  *       400: { description: Validation error, invalid id, or duplicate }
  *       404: { description: Admin not found }
  */
-userRouter.put('/admin/update/:id',  updateAdmin);
+userRouter.put('/admin/update/:id', uploadProfileImage, updateAdmin);
 
 /**
  * @swagger
@@ -161,7 +163,7 @@ userRouter.put('/admin/update/:id',  updateAdmin);
  *       400: { description: Validation error, duplicate, or invalid villages }
  *       404: { description: Role or location not found }
  */
-userRouter.post('/spoc/create', Auth, createSpoc);
+userRouter.post('/spoc/create', Auth, uploadProfileImage, createSpoc);
 
 /**
  * @swagger
@@ -182,7 +184,7 @@ userRouter.post('/spoc/create', Auth, createSpoc);
  *       400: { description: Validation error, invalid id, duplicate, or invalid villages }
  *       404: { description: SPOC or location not found }
  */
-userRouter.put('/spoc/update/:id', Auth, updateSpoc);
+userRouter.put('/spoc/update/:id', Auth, uploadProfileImage, updateSpoc);
 
 /**
  * @swagger
@@ -204,7 +206,7 @@ userRouter.put('/spoc/update/:id', Auth, updateSpoc);
  *       400: { description: Validation error or duplicate email/username }
  *       404: { description: Role or location not found }
  */
-userRouter.post('/stakeholder/create', Auth, createStakeholder);
+userRouter.post('/stakeholder/create', Auth, uploadProfileImage, createStakeholder);
 
 /**
  * @swagger
@@ -225,7 +227,7 @@ userRouter.post('/stakeholder/create', Auth, createStakeholder);
  *       400: { description: Validation error, invalid id, or duplicate }
  *       404: { description: Stakeholder or location not found }
  */
-userRouter.put('/stakeholder/update/:id', Auth, updateStakeholder);
+userRouter.put('/stakeholder/update/:id', Auth, uploadProfileImage, updateStakeholder);
 
 /**
  * @swagger
@@ -291,6 +293,12 @@ userRouter.put('/villager/update/:id', Auth, uploadVillagerFiles, updateVillager
  *       200: { description: List of users, each with its role }
  *       400: { description: Invalid role or filter }
  */
+userRouter.get('/profile', Auth, getMyProfile);
+userRouter.put('/profile', Auth, uploadProfileImage, updateMyProfile);
+userRouter.post('/create', Auth, uploadProfileImage, createAnyUser);
+userRouter.put('/update/:id', Auth, uploadProfileImage, updateAnyUser);
+userRouter.delete('/delete/:id', Auth, deleteAnyUser);
+
 userRouter.get('/list', Auth, listUsers);
 
 /**
