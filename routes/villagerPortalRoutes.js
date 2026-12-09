@@ -20,6 +20,12 @@ import {
     listVillagerFields,
     updateVillagerField,
 } from "../controller/villagerFieldController.js";
+import {
+    createFamilyMember,
+    deleteFamilyMember,
+    listFamilyMembers,
+    updateFamilyMember,
+} from "../controller/villagerFamilyController.js";
 
 const villagerPortalRouter = express.Router();
 
@@ -47,5 +53,10 @@ villagerPortalRouter.get("/fields/:id", Auth, getVillagerField);
 villagerPortalRouter.post("/fields", Auth, createVillagerField);
 villagerPortalRouter.put("/fields/:id", Auth, updateVillagerField);
 villagerPortalRouter.delete("/fields/:id", Auth, deleteVillagerField);
+
+villagerPortalRouter.get("/family-members", Auth, listFamilyMembers);
+villagerPortalRouter.post("/family-members", Auth, createFamilyMember);
+villagerPortalRouter.put("/family-members/:id", Auth, updateFamilyMember);
+villagerPortalRouter.delete("/family-members/:id", Auth, deleteFamilyMember);
 
 export default villagerPortalRouter;
