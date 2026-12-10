@@ -9,7 +9,8 @@ const options = {
       description: "API documentation for Gram Panchayat",
     },
     servers: [
-      { url: "http://localhost:3001", description: "Local Server" },
+      { url: "http://localhost:7707", description: "Local Server" },
+      { url: "http://38.159.123.70:7707", description: "Production Server" }
     ],
     components: {
       securitySchemes: {
