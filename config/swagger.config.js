@@ -4,7 +4,7 @@ const options = {
   definition: {
     openapi: '3.0.0',
     info: {
-      title: "Central Auth API",
+      title: "Gram Panchayat API",
       version: "1.0.0",
       description: "API documentation for Gram Panchayat",
     },
