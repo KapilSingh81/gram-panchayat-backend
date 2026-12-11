@@ -16,6 +16,7 @@ import stateModel from "../model/stateModel.js";
 import ResponseService from "../utils/httpService.js";
 import { paginateModel } from "../utils/paginationService.js";
 import { maskPhone } from "../utils/helper.js";
+import { normalizeImageArrayToBase64, resolveStoredMediaToBase64 } from "../utils/base64Upload.js";
 import {
     CROP_CATEGORIES,
     CROP_UNITS,
@@ -54,6 +55,12 @@ const formatCustomer = (customer) => {
     };
 };
 
+const formatPublicProduct = (product) => {
+    const plain = product.get ? product.get({ plain: true }) : { ...product };
+    plain.images = normalizeImageArrayToBase64(plain.images);
+    return plain;
+};
+
 const formatCustomerOrder = (order) => {
     const plain = order.get ? order.get({ plain: true }) : { ...order };
     if (plain.villager?.phoneNumber) {
@@ -61,6 +68,12 @@ const formatCustomerOrder = (order) => {
             ...plain.villager,
             phoneNumber: maskPhone(plain.villager.phoneNumber),
         };
+    }
+    if (Array.isArray(plain.items)) {
+        plain.items = plain.items.map((item) => ({
+            ...item,
+            productImage: resolveStoredMediaToBase64(item.productImage),
+        }));
     }
     return plain;
 };
@@ -164,7 +177,7 @@ export const listMarketplaceProducts = async (req, res) => {
         );
 
         return ResponseService.success(res, "Marketplace products fetched successfully", {
-            items,
+            items: items.map(formatPublicProduct),
             pagination: { ...pagination, totalPages: pagination.total_pages },
         });
     } catch (err) {
@@ -184,7 +197,7 @@ export const getMarketplaceProduct = async (req, res) => {
         });
         if (!product) return ResponseService.notFound(res, "Crop product not found");
 
-        return ResponseService.success(res, "Crop product fetched successfully", product);
+        return ResponseService.success(res, "Crop product fetched successfully", formatPublicProduct(product));
     } catch (err) {
         console.error(err);
         return ResponseService.error(res, err.message);
@@ -597,7 +610,9 @@ export const checkoutAndInitiateOrder = async (req, res) => {
                         productId: line.product.id,
                         cropName: line.product.cropName,
                         variety: line.product.variety,
-                        productImage: Array.isArray(line.product.images) ? line.product.images[0] || null : null,
+                        productImage: Array.isArray(line.product.images)
+                            ? resolveStoredMediaToBase64(line.product.images[0])
+                            : null,
                         tierId: line.tier.id,
                         tierLabel: line.tier.label,
                         packQuantity: line.tier.quantity,

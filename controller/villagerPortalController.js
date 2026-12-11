@@ -15,12 +15,11 @@ import { requireAuthContext } from "../utils/authContext.js";
 import { paginateModel } from "../utils/paginationService.js";
 import { maskPhone } from "../utils/helper.js";
 import {
-    CROP_UPLOAD_DIR,
     IMAGE_EXTS,
     isBase64DataUri,
-    saveBase64File,
-    removeStoredFile,
-    cleanupSavedFiles,
+    normalizeBase64DataUri,
+    normalizeImageArrayToBase64,
+    resolveStoredMediaToBase64,
 } from "../utils/base64Upload.js";
 import {
     CROP_CATEGORIES,
@@ -34,18 +33,12 @@ import {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-const removeStoredCropImage = (stored) => {
-    if (stored && typeof stored === "string" && stored.startsWith("/uploads/crops/")) {
-        removeStoredFile(stored);
-    }
-};
-
-const saveCropBase64Images = (rawImages, createdFiles) => {
-    if (rawImages === undefined || rawImages === null) return { paths: [] };
+const saveCropBase64Images = (rawImages) => {
+    if (rawImages === undefined || rawImages === null) return { dataUris: [] };
     let list = rawImages;
     if (typeof rawImages === "string") {
         const trimmed = rawImages.trim();
-        if (!trimmed) return { paths: [] };
+        if (!trimmed) return { dataUris: [] };
         if (trimmed.startsWith("[")) {
             try {
                 list = JSON.parse(trimmed);
@@ -63,28 +56,24 @@ const saveCropBase64Images = (rawImages, createdFiles) => {
         return { error: "Maximum 5 crop images allowed" };
     }
 
-    const paths = [];
+    const dataUris = [];
     for (let i = 0; i < list.length; i++) {
         const item = list[i];
-        if (typeof item !== "string" || !item.trim()) continue;
-        const trimmed = item.trim();
-        if (trimmed.startsWith("/uploads/crops/")) {
-            paths.push(trimmed);
-            continue;
+        if (typeof item !== "string" || !item.trim()) {
+            return { error: `Image ${i + 1} must be a non-empty Base64 data URI` };
         }
+        const trimmed = item.trim();
         if (!isBase64DataUri(trimmed)) {
             return { error: `Image ${i + 1} must be a valid Base64 data URI` };
         }
-        const saved = saveBase64File(trimmed, {
-            targetDir: CROP_UPLOAD_DIR,
+        const normalized = normalizeBase64DataUri(trimmed, {
             allowedExts: IMAGE_EXTS,
             fieldName: `images[${i}]`,
         });
-        if (saved.error) return { error: saved.error };
-        createdFiles.push(saved.storedPath);
-        paths.push(saved.storedPath);
+        if (normalized.error) return { error: normalized.error };
+        dataUris.push(normalized.dataUri);
     }
-    return { paths };
+    return { dataUris };
 };
 
 const parseBool = (val, fallback) => {
@@ -120,6 +109,7 @@ const formatProduct = (product) => {
             phoneNumber: maskPhone(plain.villager.phoneNumber),
         };
     }
+    plain.images = normalizeImageArrayToBase64(plain.images);
     return plain;
 };
 
@@ -130,6 +120,12 @@ const formatOrder = (order) => {
             ...plain.villager,
             phoneNumber: maskPhone(plain.villager.phoneNumber),
         };
+    }
+    if (Array.isArray(plain.items)) {
+        plain.items = plain.items.map((item) => ({
+            ...item,
+            productImage: resolveStoredMediaToBase64(item.productImage),
+        }));
     }
     return plain;
 };
@@ -366,8 +362,6 @@ export const getMyCropProduct = async (req, res) => {
 };
 
 export const createCropProduct = async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -457,11 +451,11 @@ export const createCropProduct = async (req, res) => {
                     : firstTier.price;
         }
 
-        const imageResult = saveCropBase64Images(req.body.images, createdFiles);
+        const imageResult = saveCropBase64Images(req.body.images);
         if (imageResult.error) {
             return ResponseService.badRequest(res, imageResult.error);
         }
-        const uploadedImages = imageResult.paths;
+        const uploadedImages = imageResult.dataUris;
 
         const created = await cropProductModel.create({
             villagerId: villager.id,
@@ -488,7 +482,6 @@ export const createCropProduct = async (req, res) => {
             isActive: parseBool(req.body.isActive, true),
         });
 
-        saved = true;
         const full = await cropProductModel.findByPk(created.id, { include: PRODUCT_INCLUDE });
         return ResponseService.success(
             res,
@@ -499,14 +492,10 @@ export const createCropProduct = async (req, res) => {
     } catch (err) {
         console.error(err);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
 export const updateCropProduct = async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -614,9 +603,8 @@ export const updateCropProduct = async (req, res) => {
             if (Number.isFinite(bp) && bp > 0) updates.basePricePerUnit = Number(bp.toFixed(2));
         }
 
-        // Image updates: keep retained images + append newly uploaded Base64 ones
-        let retainedImages = product.images || [];
-        let removedImages = [];
+        // Image updates: keep retained Base64 images + append newly uploaded Base64 ones
+        let retainedImages = normalizeImageArrayToBase64(product.images);
         if (req.body.existingImages !== undefined) {
             let parsedExisting = req.body.existingImages;
             if (typeof parsedExisting === "string") {
@@ -627,15 +615,17 @@ export const updateCropProduct = async (req, res) => {
                 }
             }
             if (Array.isArray(parsedExisting)) {
-                removedImages = retainedImages.filter((img) => !parsedExisting.includes(img));
-                retainedImages = parsedExisting.filter((img) => typeof img === "string");
+                retainedImages = parsedExisting
+                    .filter((img) => typeof img === "string")
+                    .map(resolveStoredMediaToBase64)
+                    .filter(Boolean);
             }
         }
-        const imageResult = saveCropBase64Images(req.body.images, createdFiles);
+        const imageResult = saveCropBase64Images(req.body.images);
         if (imageResult.error) {
             return ResponseService.badRequest(res, imageResult.error);
         }
-        const newlyUploaded = imageResult.paths;
+        const newlyUploaded = imageResult.dataUris;
         if (retainedImages.length + newlyUploaded.length > 5) {
             return ResponseService.badRequest(res, "Maximum 5 crop images allowed");
         }
@@ -644,16 +634,12 @@ export const updateCropProduct = async (req, res) => {
         }
 
         await product.update(updates);
-        saved = true;
-        removedImages.forEach(removeStoredCropImage);
 
         const full = await cropProductModel.findByPk(product.id, { include: PRODUCT_INCLUDE });
         return ResponseService.success(res, "Crop product updated successfully", formatProduct(full));
     } catch (err) {
         console.error(err);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 

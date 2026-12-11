@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
 import { dbConnect } from './config/db.config.js';
+import { ensureBase64StorageSchema } from './utils/base64Upload.js';
 import countryRouter from './routes/countryRoutes.js';
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./config/swagger.config.js";
@@ -54,6 +55,7 @@ app.use('/api/villager-portal', villagerPortalRouter);
 app.use('/api/ecommerce', ecommerceRouter);
 
 dbConnect.sync()
+    .then(() => ensureBase64StorageSchema(dbConnect))
     .then(() => console.log('Database synced'))
     .catch(err => console.log(err));
 

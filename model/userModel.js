@@ -98,9 +98,9 @@ export const userModel = dbConnect.define("user_master", {
     voterId: { type: DataTypes.STRING(20), allowNull: true },
     address: { type: DataTypes.TEXT, allowNull: true },
     khasraNumber: { type: DataTypes.STRING(100), allowNull: true },
-    photograph: { type: DataTypes.STRING(500), allowNull: true }, // file path / url
+    photograph: { type: DataTypes.TEXT, allowNull: true }, // Base64 data URI
     documentType: { type: DataTypes.STRING(50), allowNull: true },
-    documentFile: { type: DataTypes.STRING(500), allowNull: true }, // file path / url
+    documentFile: { type: DataTypes.TEXT, allowNull: true }, // Base64 data URI
 
     status: {
         type: DataTypes.BOOLEAN,

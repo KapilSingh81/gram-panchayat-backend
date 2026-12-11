@@ -30,7 +30,7 @@ const cropOrderItemModel = dbConnect.define(
             allowNull: true,
         },
         productImage: {
-            type: DataTypes.STRING(500),
+            type: DataTypes.TEXT,
             allowNull: true,
         },
         tierId: {

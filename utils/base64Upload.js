@@ -1,10 +1,5 @@
 import fs from "fs";
 import path from "path";
-import { randomUUID } from "crypto";
-
-export const PROFILE_UPLOAD_DIR = "uploads/profiles";
-export const VILLAGER_UPLOAD_DIR = "uploads/villagers";
-export const CROP_UPLOAD_DIR = "uploads/crops";
 
 export const IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp"];
 export const DOCUMENT_EXTS = [".jpg", ".jpeg", ".png", ".pdf"];
@@ -16,6 +11,18 @@ const MIME_TO_EXT = {
     "image/png": ".png",
     "image/webp": ".webp",
     "application/pdf": ".pdf",
+};
+
+const CANONICAL_MIME = {
+    "image/jpg": "image/jpeg",
+};
+
+const EXT_TO_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".pdf": "application/pdf",
 };
 
 const DATA_URI_REGEX = /^data:([a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+);base64,([\s\S]+)$/;
@@ -54,12 +61,12 @@ export const isBase64DataUri = (value) =>
     typeof value === "string" && value.trim().toLowerCase().startsWith("data:");
 
 /**
- * Validates and persists a Base64 data URI to disk under `targetDir`.
- * Returns `{ storedPath, fsPath }` on success or `{ error }` on validation failure.
+ * Validates and normalizes an incoming Base64 data URI for direct DB storage.
+ * Returns `{ dataUri, mime, size }` on success or `{ error }` on validation failure.
  */
-export const saveBase64File = (
+export const normalizeBase64DataUri = (
     dataUri,
-    { targetDir, allowedExts = IMAGE_EXTS, maxBytes = MAX_UPLOAD_BYTES, fieldName = "file" } = {}
+    { allowedExts = IMAGE_EXTS, maxBytes = MAX_UPLOAD_BYTES, fieldName = "file" } = {}
 ) => {
     if (typeof dataUri !== "string" || !dataUri.trim()) {
         return { error: `Invalid Base64 data for ${fieldName}` };
@@ -70,15 +77,15 @@ export const saveBase64File = (
         return { error: `${fieldName} must be a valid Base64 data URI (data:<mime>;base64,...)` };
     }
 
-    const mime = match[1].toLowerCase();
-    const ext = MIME_TO_EXT[mime];
+    const rawMime = match[1].toLowerCase();
+    const ext = MIME_TO_EXT[rawMime];
     if (!ext || !allowedExts.includes(ext)) {
         const readableExts = allowedExts.map((e) => e.replace(/^\./, "")).join(", ");
         return { error: `Invalid file type for ${fieldName}. Allowed: ${readableExts}` };
     }
 
     const cleanBase64 = match[2].replace(/\s+/g, "");
-    if (!cleanBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64) || cleanBase64.length % 4 !== 0) {
+    if (!cleanBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64) || cleanBase64.length % 4 === 1) {
         return { error: `Corrupted Base64 encoding for ${fieldName}` };
     }
 
@@ -91,33 +98,147 @@ export const saveBase64File = (
         return { error: `${fieldName} exceeds maximum allowed size of ${maxMb}MB` };
     }
     if (!hasValidMagicBytes(buffer, ext)) {
-        return { error: `${fieldName} file content does not match declared MIME type (${mime})` };
+        return { error: `${fieldName} file content does not match declared MIME type (${rawMime})` };
     }
 
-    fs.mkdirSync(targetDir, { recursive: true });
-    const filename = `${randomUUID()}${ext}`;
-    const fsPath = path.join(targetDir, filename);
-    fs.writeFileSync(fsPath, buffer);
-
-    const storedPath = `/${fsPath.replace(/\\/g, "/")}`;
-    return { storedPath, fsPath };
+    const normalizedMime = CANONICAL_MIME[rawMime] || rawMime;
+    return {
+        dataUri: `data:${normalizedMime};base64,${cleanBase64}`,
+        mime: normalizedMime,
+        size: buffer.length,
+    };
 };
 
-export const removeStoredFile = (storedPath) => {
-    if (!storedPath || typeof storedPath !== "string") return;
-    const trimmed = storedPath.trim().replace(/^\/+/, "");
-    if (!trimmed.startsWith("uploads/")) return;
-    const uploadsRoot = path.resolve(process.cwd(), "uploads");
-    const resolved = path.resolve(process.cwd(), trimmed);
-    if (!resolved.startsWith(uploadsRoot + path.sep)) return;
-    try {
-        fs.unlinkSync(resolved);
-    } catch {
-        // Ignore missing/already-removed files during cleanup
+/**
+ * Converts a stored media value into a Base64 data URI for API responses.
+ * - Base64 data URIs are returned directly.
+ * - Legacy `/uploads/...` disk paths are converted from disk if present, else `null`.
+ */
+export const resolveStoredMediaToBase64 = (value) => {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (isBase64DataUri(trimmed)) return trimmed;
+
+    const rel = trimmed.replace(/^\/+/, "");
+    if (rel.startsWith("uploads/")) {
+        const uploadsRoot = path.resolve(process.cwd(), "uploads");
+        const resolved = path.resolve(process.cwd(), rel);
+        if (!resolved.startsWith(uploadsRoot + path.sep) || !fs.existsSync(resolved)) {
+            return null;
+        }
+        try {
+            const ext = path.extname(resolved).toLowerCase();
+            const mime = EXT_TO_MIME[ext];
+            if (!mime) return null;
+            const buf = fs.readFileSync(resolved);
+            if (!buf.length) return null;
+            return `data:${mime};base64,${buf.toString("base64")}`;
+        } catch {
+            return null;
+        }
     }
+
+    return null;
 };
 
-export const cleanupSavedFiles = (storedPaths) => {
-    if (!Array.isArray(storedPaths)) return;
-    storedPaths.forEach(removeStoredFile);
+export const normalizeUserMediaFields = (userObj) => {
+    if (!userObj || typeof userObj !== "object") return userObj;
+    const next = { ...userObj };
+    if ("photograph" in next) {
+        next.photograph = resolveStoredMediaToBase64(next.photograph);
+    }
+    if ("documentFile" in next) {
+        next.documentFile = resolveStoredMediaToBase64(next.documentFile);
+    }
+    return next;
+};
+
+export const normalizeImageArrayToBase64 = (images) => {
+    if (!Array.isArray(images)) return [];
+    return images.map(resolveStoredMediaToBase64).filter(Boolean);
+};
+
+/**
+ * Ensures PostgreSQL columns storing Base64 strings use TEXT (not VARCHAR(500))
+ * and backfills any legacy `/uploads/...` files found on disk into Base64 data URIs.
+ */
+export const ensureBase64StorageSchema = async (dbConnect) => {
+    const [cols] = await dbConnect.query(`
+        SELECT table_name, column_name, data_type
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND (
+            (table_name = 'user_master' AND column_name IN ('photograph', 'documentFile'))
+            OR (table_name = 'crop_order_items' AND column_name = 'productImage')
+          );
+    `);
+
+    for (const col of cols) {
+        if (String(col.data_type).toLowerCase() !== "text") {
+            await dbConnect.query(
+                `ALTER TABLE "${col.table_name}" ALTER COLUMN "${col.column_name}" TYPE TEXT;`
+            );
+        }
+    }
+
+    // Backfill legacy /uploads/... paths in user_master when disk files exist
+    const [legacyUsers] = await dbConnect.query(`
+        SELECT id, photograph, "documentFile"
+        FROM user_master
+        WHERE (photograph LIKE '/uploads/%' OR "documentFile" LIKE '/uploads/%');
+    `);
+    for (const row of legacyUsers) {
+        const nextPhoto = row.photograph?.startsWith("/uploads/")
+            ? resolveStoredMediaToBase64(row.photograph)
+            : row.photograph;
+        const nextDoc = row.documentFile?.startsWith("/uploads/")
+            ? resolveStoredMediaToBase64(row.documentFile)
+            : row.documentFile;
+        if (nextPhoto !== row.photograph || nextDoc !== row.documentFile) {
+            await dbConnect.query(
+                `UPDATE user_master SET photograph = :photo, "documentFile" = :doc WHERE id = :id;`,
+                { replacements: { id: row.id, photo: nextPhoto, doc: nextDoc } }
+            );
+        }
+    }
+
+    // Backfill legacy /uploads/... paths in crop_products when disk files exist
+    const [legacyProducts] = await dbConnect.query(`
+        SELECT id, images
+        FROM crop_products
+        WHERE images LIKE '%/uploads/%';
+    `);
+    for (const row of legacyProducts) {
+        let arr = [];
+        try {
+            arr = row.images ? JSON.parse(row.images) : [];
+        } catch {
+            arr = [];
+        }
+        const converted = normalizeImageArrayToBase64(arr);
+        const serialized = JSON.stringify(converted);
+        if (serialized !== row.images) {
+            await dbConnect.query(
+                `UPDATE crop_products SET images = :images WHERE id = :id;`,
+                { replacements: { id: row.id, images: serialized } }
+            );
+        }
+    }
+
+    // Backfill legacy /uploads/... paths in crop_order_items when disk files exist
+    const [legacyOrderItems] = await dbConnect.query(`
+        SELECT id, "productImage"
+        FROM crop_order_items
+        WHERE "productImage" LIKE '/uploads/%';
+    `);
+    for (const row of legacyOrderItems) {
+        const nextImg = resolveStoredMediaToBase64(row.productImage);
+        if (nextImg !== row.productImage) {
+            await dbConnect.query(
+                `UPDATE crop_order_items SET "productImage" = :img WHERE id = :id;`,
+                { replacements: { id: row.id, img: nextImg } }
+            );
+        }
+    }
 };

@@ -13,14 +13,12 @@ import ResponseService from "../utils/httpService.js";
 import { maskPhone, maskAadhar, maskUserSensitiveFields, hashPii } from "../utils/helper.js";
 import { requireAuthContext } from "../utils/authContext.js";
 import {
-    PROFILE_UPLOAD_DIR,
-    VILLAGER_UPLOAD_DIR,
     IMAGE_EXTS,
     DOCUMENT_EXTS,
     isBase64DataUri,
-    saveBase64File,
-    removeStoredFile,
-    cleanupSavedFiles,
+    normalizeBase64DataUri,
+    normalizeUserMediaFields,
+    resolveStoredMediaToBase64,
 } from "../utils/base64Upload.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,44 +51,41 @@ const pickRaw = (body, key, current) => (body[key] === undefined ? current?.[key
 
 const omitPassword = (user) => {
     const { password, aadharHash, ...rest } = user.get({ plain: true });
-    return maskUserSensitiveFields(rest);
+    return normalizeUserMediaFields(maskUserSensitiveFields(rest));
 };
 
 const resolveBase64Asset = (
     rawValue,
-    { currentValue, targetDir, allowedExts, fieldName, createdFiles, allowRemove = false, removeFlag = false }
+    { currentValue, allowedExts, fieldName, allowRemove = false, removeFlag = false }
 ) => {
     if (allowRemove && removeFlag) return { value: null };
     if (rawValue === undefined || rawValue === null || (typeof rawValue === "string" && rawValue.trim() === "")) {
-        return { value: currentValue ?? null };
+        return { value: resolveStoredMediaToBase64(currentValue) };
     }
     if (typeof rawValue === "string") {
         const trimmed = rawValue.trim();
         if (currentValue && trimmed === currentValue) {
-            return { value: currentValue };
+            return { value: resolveStoredMediaToBase64(currentValue) };
         }
         if (isBase64DataUri(trimmed)) {
-            const saved = saveBase64File(trimmed, { targetDir, allowedExts, fieldName });
-            if (saved.error) return { error: saved.error };
-            createdFiles.push(saved.storedPath);
-            return { value: saved.storedPath };
+            const normalized = normalizeBase64DataUri(trimmed, { allowedExts, fieldName });
+            if (normalized.error) return { error: normalized.error };
+            return { value: normalized.dataUri };
         }
         if (trimmed.startsWith("/uploads/")) {
-            return { value: trimmed };
+            return { value: resolveStoredMediaToBase64(trimmed) };
         }
     }
     return { error: `${fieldName} must be a valid Base64 data URI` };
 };
 
-const resolvePhotoValue = (body, current, targetDir, createdFiles) => {
+const resolvePhotoValue = (body, current) => {
     const rawPhoto = body?.photograph !== undefined ? body.photograph : body?.profileImage;
     const removeFlag = parseBool(body?.removePhotograph, false);
     return resolveBase64Asset(rawPhoto, {
         currentValue: current?.photograph ?? null,
-        targetDir,
         allowedExts: IMAGE_EXTS,
         fieldName: "photograph",
-        createdFiles,
         allowRemove: true,
         removeFlag,
     });
@@ -231,12 +226,12 @@ const buildAccount = (body, current, opts) => {
 /* --------------------------- role payload builders --------------------------- */
 // Each returns { error | notFound } or { values, records?, manualCode? }
 
-const buildAdmin = async (body, current, createdFiles) => {
+const buildAdmin = async (body, current) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: false });
     if (account.error) return account;
     const named = requireFields(body, current, { fullName: "Full name" });
     if (named.error) return named;
-    const photo = resolvePhotoValue(body, current, PROFILE_UPLOAD_DIR, createdFiles);
+    const photo = resolvePhotoValue(body, current);
     if (photo.error) return photo;
     return {
         values: {
@@ -249,7 +244,7 @@ const buildAdmin = async (body, current, createdFiles) => {
     };
 };
 
-const buildSpoc = async (body, current, createdFiles) => {
+const buildSpoc = async (body, current) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: true });
     if (account.error) return account;
     const named = requireFields(body, current, { fullName: "Full name" });
@@ -301,7 +296,7 @@ const buildSpoc = async (body, current, createdFiles) => {
         };
     }
 
-    const photo = resolvePhotoValue(body, current, PROFILE_UPLOAD_DIR, createdFiles);
+    const photo = resolvePhotoValue(body, current);
     if (photo.error) return photo;
 
     return {
@@ -320,7 +315,7 @@ const buildSpoc = async (body, current, createdFiles) => {
     };
 };
 
-const buildStakeholder = async (body, current, createdFiles) => {
+const buildStakeholder = async (body, current) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: true });
     if (account.error) return account;
     const required = requireFields(body, current, {
@@ -334,7 +329,7 @@ const buildStakeholder = async (body, current, createdFiles) => {
     const loc = await resolveLocation(locationInput(body, current, ["stateId", "districtId"]));
     if (!loc.ids) return loc;
 
-    const photo = resolvePhotoValue(body, current, PROFILE_UPLOAD_DIR, createdFiles);
+    const photo = resolvePhotoValue(body, current);
     if (photo.error) return photo;
 
     return {
@@ -356,7 +351,7 @@ const calcAge = (dob) => {
     return age;
 };
 
-const buildVillager = async (body, current, createdFiles) => {
+const buildVillager = async (body, current) => {
     const normalizedBody = current && typeof body.aadharNumber === "string" &&
         body.aadharNumber.trim() === maskAadhar(current.aadharNumber)
         ? { ...body, aadharNumber: current.aadharNumber }
@@ -422,14 +417,12 @@ const buildVillager = async (body, current, createdFiles) => {
     }
 
     // Base64 photo & document files
-    const photo = resolvePhotoValue(body, current, VILLAGER_UPLOAD_DIR, createdFiles);
+    const photo = resolvePhotoValue(body, current);
     if (photo.error) return photo;
     const doc = resolveBase64Asset(body?.documentFile, {
         currentValue: current?.documentFile ?? null,
-        targetDir: VILLAGER_UPLOAD_DIR,
         allowedExts: DOCUMENT_EXTS,
         fieldName: "documentFile",
-        createdFiles,
     });
     if (doc.error) return doc;
     const photograph = photo.value;
@@ -460,7 +453,7 @@ const buildVillager = async (body, current, createdFiles) => {
     };
 };
 
-const buildCustomRoleUser = async (body, current, createdFiles) => {
+const buildCustomRoleUser = async (body, current) => {
     const account = buildAccount(body, current, { emailRequired: true, usernameRequired: false });
     if (account.error) return account;
     const named = requireFields(body, current, { fullName: "Full name" });
@@ -471,7 +464,7 @@ const buildCustomRoleUser = async (body, current, createdFiles) => {
     );
     if (!loc.ids) return loc;
 
-    const photo = resolvePhotoValue(body, current, PROFILE_UPLOAD_DIR, createdFiles);
+    const photo = resolvePhotoValue(body, current);
     if (photo.error) return photo;
 
     return {
@@ -571,7 +564,7 @@ const attachVillages = async (users) => {
         const withVillages = (u.villageIds || []).length
             ? { ...u, villages: u.villageIds.map((id) => byId.get(id)).filter(Boolean) }
             : u;
-        return maskUserSensitiveFields(withVillages);
+        return normalizeUserMediaFields(maskUserSensitiveFields(withVillages));
     });
 };
 
@@ -692,7 +685,7 @@ export const getUserByRole = async (req, res) => {
 
         const data = roleKey === "spoc"
             ? (await attachVillages([user]))[0]
-            : maskUserSensitiveFields(user.get({ plain: true }));
+            : normalizeUserMediaFields(maskUserSensitiveFields(user.get({ plain: true })));
         return ResponseService.success(res, "Success", data);
     } catch (err) {
         console.error(err.message);
@@ -703,8 +696,6 @@ export const getUserByRole = async (req, res) => {
 /* --------------------------------- writes --------------------------------- */
 
 export const createUserByRole = (roleKey) => async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = req.userId ? await requireAuthContext(req, res) : null;
         if (req.userId && !auth) return;
@@ -733,7 +724,7 @@ export const createUserByRole = (roleKey) => async (req, res) => {
             }
         }
 
-        const built = await BUILDERS[roleKey](requestBody, null, createdFiles);
+        const built = await BUILDERS[roleKey](requestBody, null);
         if (!built.values) return sendFailure(res, built);
 
         if (auth?.isSpoc && roleKey === "villager" && !auth.spocVillageIds.includes(built.values.villageId)) {
@@ -763,19 +754,14 @@ export const createUserByRole = (roleKey) => async (req, res) => {
             }
         }
 
-        saved = true;
         return ResponseService.created(res, omitPassword(user), `${ROLE_NAMES[roleKey]} created successfully`);
     } catch (err) {
         console.error(err.message);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
 export const updateUserByRole = (roleKey) => async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = req.userId ? await requireAuthContext(req, res) : null;
         if (req.userId && !auth) return;
@@ -804,7 +790,7 @@ export const updateUserByRole = (roleKey) => async (req, res) => {
         }
 
         const current = user.get({ plain: true });
-        const built = await BUILDERS[roleKey](req.body, current, createdFiles);
+        const built = await BUILDERS[roleKey](req.body, current);
         if (!built.values) return sendFailure(res, built);
 
         if (auth?.isSpoc && !auth.spocVillageIds.includes(built.values.villageId)) {
@@ -818,19 +804,10 @@ export const updateUserByRole = (roleKey) => async (req, res) => {
         if (duplicate) return ResponseService.badRequest(res, duplicate);
 
         await user.update({ ...values, status: parseBool(req.body.status, user.status) });
-        saved = true;
-
-        // Drop files that were replaced by new uploads
-        if (current.photograph && current.photograph !== values.photograph) removeStoredFile(current.photograph);
-        if (roleKey === "villager" && current.documentFile && current.documentFile !== values.documentFile) {
-            removeStoredFile(current.documentFile);
-        }
         return ResponseService.success(res, `${ROLE_NAMES[roleKey]} updated successfully`, omitPassword(user));
     } catch (err) {
         console.error(err.message);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
@@ -912,8 +889,6 @@ const hydrateUserResponse = async (userId) => {
 };
 
 export const createAnyUser = async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -928,7 +903,7 @@ export const createAnyUser = async (req, res) => {
         const roleKey = String(role.name || "").trim().toLowerCase();
         const builder = BUILDERS[roleKey] || buildCustomRoleUser;
 
-        const built = await builder(req.body, null, createdFiles);
+        const built = await builder(req.body, null);
         if (!built.values) return sendFailure(res, built);
 
         const values = { ...built.values };
@@ -954,20 +929,15 @@ export const createAnyUser = async (req, res) => {
             }
         }
 
-        saved = true;
         const hydrated = await hydrateUserResponse(user.id);
         return ResponseService.created(res, hydrated || omitPassword(user), `${role.name} created successfully`);
     } catch (err) {
         console.error(err.message);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
 export const updateAnyUser = async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -995,7 +965,7 @@ export const updateAnyUser = async (req, res) => {
         const builder = BUILDERS[roleKey] || buildCustomRoleUser;
 
         const current = user.get({ plain: true });
-        const built = await builder(req.body, current, createdFiles);
+        const built = await builder(req.body, current);
         if (!built.values) return sendFailure(res, built);
 
         const values = { ...built.values };
@@ -1009,20 +979,12 @@ export const updateAnyUser = async (req, res) => {
             roleId: targetRole.id,
             status: parseBool(req.body.status, user.status),
         });
-        saved = true;
-
-        if (current.photograph && current.photograph !== values.photograph) removeStoredFile(current.photograph);
-        if (roleKey === "villager" && current.documentFile && current.documentFile !== values.documentFile) {
-            removeStoredFile(current.documentFile);
-        }
 
         const hydrated = await hydrateUserResponse(user.id);
         return ResponseService.success(res, `${targetRole.name} updated successfully`, hydrated || omitPassword(user));
     } catch (err) {
         console.error(err.message);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
@@ -1068,8 +1030,6 @@ export const getMyProfile = async (req, res) => {
 };
 
 export const updateMyProfile = async (req, res) => {
-    let saved = false;
-    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -1105,8 +1065,7 @@ export const updateMyProfile = async (req, res) => {
             return ResponseService.badRequest(res, "Username is required");
         }
 
-        const photoTargetDir = roleKey === "villager" ? VILLAGER_UPLOAD_DIR : PROFILE_UPLOAD_DIR;
-        const photo = resolvePhotoValue(body, current, photoTargetDir, createdFiles);
+        const photo = resolvePhotoValue(body, current);
         if (photo.error) {
             return ResponseService.badRequest(res, photo.error);
         }
@@ -1211,18 +1170,11 @@ export const updateMyProfile = async (req, res) => {
         if (duplicate) return ResponseService.badRequest(res, duplicate);
 
         await user.update(updates);
-        saved = true;
-
-        if (current.photograph && current.photograph !== updates.photograph) {
-            removeStoredFile(current.photograph);
-        }
 
         const hydrated = await hydrateUserResponse(user.id);
         return ResponseService.success(res, "Profile updated successfully", hydrated);
     } catch (err) {
         console.error(err.message);
         return ResponseService.error(res, err.message);
-    } finally {
-        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };

@@ -7,6 +7,7 @@ import villageMasterModel from "../model/villageMasterModel.js";
 import ResponseService from "../utils/httpService.js";
 import { revokedTokenModel } from "../model/revokedTokenModel.js";
 import { hashToken, maskUserSensitiveFields } from "../utils/helper.js";
+import { normalizeUserMediaFields } from "../utils/base64Upload.js";
 
 export const login = async (req, res) => {
     try {
@@ -62,7 +63,7 @@ export const login = async (req, res) => {
             safeUser.villages = villages;
         }
         return ResponseService.success(res, "Login successfully", {
-            user: maskUserSensitiveFields(safeUser),
+            user: normalizeUserMediaFields(maskUserSensitiveFields(safeUser)),
             token,
         });
     } catch (err) {
