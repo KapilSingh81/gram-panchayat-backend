@@ -1,6 +1,5 @@
 import express from "express";
 import Auth from "../middleware/authMiddleware.js";
-import { uploadCropImages } from "../middleware/uploadMiddleware.js";
 import {
     createCropProduct,
     deleteCropProduct,
@@ -69,8 +68,8 @@ const villagerPortalRouter = express.Router();
  *         isActive: { type: boolean, default: true }
  *         images:
  *           type: array
- *           description: Up to 5 crop images (jpg, jpeg, png, webp)
- *           items: { type: string, format: binary }
+ *           description: Up to 5 crop images as Base64 data URIs (jpg, jpeg, png, webp)
+ *           items: { type: string }
  *     VillagerFieldFields:
  *       type: object
  *       properties:
@@ -167,7 +166,7 @@ villagerPortalRouter.get("/products/:id", Auth, getMyCropProduct);
  *     requestBody:
  *       required: true
  *       content:
- *         multipart/form-data:
+ *         application/json:
  *           schema:
  *             allOf:
  *               - $ref: '#/components/schemas/CropProductFields'
@@ -179,7 +178,7 @@ villagerPortalRouter.get("/products/:id", Auth, getMyCropProduct);
  *       403: { description: Only Villagers or Admin can add crops }
  *       404: { description: Villager not found }
  */
-villagerPortalRouter.post("/products", Auth, uploadCropImages, createCropProduct);
+villagerPortalRouter.post("/products", Auth, createCropProduct);
 
 /**
  * @swagger
@@ -192,22 +191,23 @@ villagerPortalRouter.post("/products", Auth, uploadCropImages, createCropProduct
  *     requestBody:
  *       required: true
  *       content:
- *         multipart/form-data:
+ *         application/json:
  *           schema:
  *             allOf:
  *               - $ref: '#/components/schemas/CropProductFields'
  *               - type: object
  *                 properties:
  *                   existingImages:
- *                     type: string
- *                     description: JSON array of existing image paths to retain
+ *                     type: array
+ *                     items: { type: string }
+ *                     description: Array of existing image paths to retain
  *     responses:
  *       200: { description: Crop product updated successfully }
  *       400: { description: Validation error or invalid product ID }
  *       403: { description: Access denied }
  *       404: { description: Crop product not found }
  */
-villagerPortalRouter.put("/products/:id", Auth, uploadCropImages, updateCropProduct);
+villagerPortalRouter.put("/products/:id", Auth, updateCropProduct);
 
 /**
  * @swagger

@@ -7,7 +7,6 @@ import {
     createAnyUser, updateAnyUser, deleteAnyUser,
     getMyProfile, updateMyProfile,
 } from '../controller/userController.js';
-import { uploadVillagerFiles, uploadProfileImage } from '../middleware/uploadMiddleware.js';
 import Auth from '../middleware/authMiddleware.js';
 
 const userRouter = express.Router();
@@ -87,7 +86,7 @@ const userRouter = express.Router();
  *         email: { type: string, format: email }
  *         address: { type: string }
  *         khasraNumber: { type: string }
- *         photograph: { type: string, format: binary }
+ *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
  *         stateId: { type: string, format: uuid }
  *         districtId: { type: string, format: uuid }
  *         subDistrictId: { type: string, format: uuid }
@@ -95,7 +94,7 @@ const userRouter = express.Router();
  *         gramPanchayatId: { type: string, format: uuid }
  *         villageId: { type: string, format: uuid }
  *         documentType: { type: string }
- *         documentFile: { type: string, format: binary }
+ *         documentFile: { type: string, description: Base64 data URI (jpg, jpeg, png, pdf) }
  *         password: { type: string, description: Defaults to the phone number on create }
  *         status: { type: boolean }
  */
@@ -120,7 +119,7 @@ const userRouter = express.Router();
  *       400: { description: Validation error or duplicate email/username }
  *       404: { description: Admin role not found }
  */
-userRouter.post('/admin/create', uploadProfileImage, createAdmin);
+userRouter.post('/admin/create', createAdmin);
 
 /**
  * @swagger
@@ -141,7 +140,7 @@ userRouter.post('/admin/create', uploadProfileImage, createAdmin);
  *       400: { description: Validation error, invalid id, or duplicate }
  *       404: { description: Admin not found }
  */
-userRouter.put('/admin/update/:id', uploadProfileImage, updateAdmin);
+userRouter.put('/admin/update/:id', updateAdmin);
 
 /**
  * @swagger
@@ -163,7 +162,7 @@ userRouter.put('/admin/update/:id', uploadProfileImage, updateAdmin);
  *       400: { description: Validation error, duplicate, or invalid villages }
  *       404: { description: Role or location not found }
  */
-userRouter.post('/spoc/create', Auth, uploadProfileImage, createSpoc);
+userRouter.post('/spoc/create', Auth, createSpoc);
 
 /**
  * @swagger
@@ -184,7 +183,7 @@ userRouter.post('/spoc/create', Auth, uploadProfileImage, createSpoc);
  *       400: { description: Validation error, invalid id, duplicate, or invalid villages }
  *       404: { description: SPOC or location not found }
  */
-userRouter.put('/spoc/update/:id', Auth, uploadProfileImage, updateSpoc);
+userRouter.put('/spoc/update/:id', Auth, updateSpoc);
 
 /**
  * @swagger
@@ -206,7 +205,7 @@ userRouter.put('/spoc/update/:id', Auth, uploadProfileImage, updateSpoc);
  *       400: { description: Validation error or duplicate email/username }
  *       404: { description: Role or location not found }
  */
-userRouter.post('/stakeholder/create', Auth, uploadProfileImage, createStakeholder);
+userRouter.post('/stakeholder/create', Auth, createStakeholder);
 
 /**
  * @swagger
@@ -227,18 +226,18 @@ userRouter.post('/stakeholder/create', Auth, uploadProfileImage, createStakehold
  *       400: { description: Validation error, invalid id, or duplicate }
  *       404: { description: Stakeholder or location not found }
  */
-userRouter.put('/stakeholder/update/:id', Auth, uploadProfileImage, updateStakeholder);
+userRouter.put('/stakeholder/update/:id', Auth, updateStakeholder);
 
 /**
  * @swagger
  * /api/user/villager/create:
  *   post:
- *     summary: Register a villager (multipart, villager ID auto-generated unless MANUAL)
+ *     summary: Register a villager (JSON with Base64 files, villager ID auto-generated unless MANUAL)
  *     tags: [User]
  *     requestBody:
  *       required: true
  *       content:
- *         multipart/form-data:
+ *         application/json:
  *           schema:
  *             allOf:
  *               - $ref: '#/components/schemas/VillagerFields'
@@ -249,20 +248,20 @@ userRouter.put('/stakeholder/update/:id', Auth, uploadProfileImage, updateStakeh
  *       400: { description: Validation error, duplicate, or invalid file }
  *       404: { description: Role or location not found }
  */
-userRouter.post('/villager/create', Auth, uploadVillagerFiles, createVillager);
+userRouter.post('/villager/create', Auth, createVillager);
 
 /**
  * @swagger
  * /api/user/villager/update/{id}:
  *   put:
- *     summary: Update a villager (multipart; send files only to replace them)
+ *     summary: Update a villager (JSON; send Base64 files only to replace them)
  *     tags: [User]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
  *     requestBody:
  *       required: true
  *       content:
- *         multipart/form-data:
+ *         application/json:
  *           schema:
  *             $ref: '#/components/schemas/VillagerFields'
  *     responses:
@@ -270,7 +269,7 @@ userRouter.post('/villager/create', Auth, uploadVillagerFiles, createVillager);
  *       400: { description: Validation error, invalid id, duplicate, or invalid file }
  *       404: { description: Villager or location not found }
  */
-userRouter.put('/villager/update/:id', Auth, uploadVillagerFiles, updateVillager);
+userRouter.put('/villager/update/:id', Auth, updateVillager);
 
 /**
  * @swagger
@@ -294,9 +293,9 @@ userRouter.put('/villager/update/:id', Auth, uploadVillagerFiles, updateVillager
  *       400: { description: Invalid role or filter }
  */
 userRouter.get('/profile', Auth, getMyProfile);
-userRouter.put('/profile', Auth, uploadProfileImage, updateMyProfile);
-userRouter.post('/create', Auth, uploadProfileImage, createAnyUser);
-userRouter.put('/update/:id', Auth, uploadProfileImage, updateAnyUser);
+userRouter.put('/profile', Auth, updateMyProfile);
+userRouter.post('/create', Auth, createAnyUser);
+userRouter.put('/update/:id', Auth, updateAnyUser);
 userRouter.delete('/delete/:id', Auth, deleteAnyUser);
 
 userRouter.get('/list', Auth, listUsers);

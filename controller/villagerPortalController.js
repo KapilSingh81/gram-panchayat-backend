@@ -1,5 +1,3 @@
-import fs from "fs";
-import path from "path";
 import { Op } from "sequelize";
 import { dbConnect } from "../config/db.config.js";
 import cropProductModel from "../model/cropProductModel.js";
@@ -17,6 +15,14 @@ import { requireAuthContext } from "../utils/authContext.js";
 import { paginateModel } from "../utils/paginationService.js";
 import { maskPhone } from "../utils/helper.js";
 import {
+    CROP_UPLOAD_DIR,
+    IMAGE_EXTS,
+    isBase64DataUri,
+    saveBase64File,
+    removeStoredFile,
+    cleanupSavedFiles,
+} from "../utils/base64Upload.js";
+import {
     CROP_CATEGORIES,
     CROP_UNITS,
     QUALITY_GRADES,
@@ -28,13 +34,57 @@ import {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-const toStoredPath = (file) => `/${file.path.replace(/\\/g, "/")}`;
-const removeFiles = (files) =>
-    (Array.isArray(files) ? files : []).forEach((f) => fs.unlink(f.path, () => {}));
-const removeStoredImage = (stored) => {
+const removeStoredCropImage = (stored) => {
     if (stored && typeof stored === "string" && stored.startsWith("/uploads/crops/")) {
-        fs.unlink(path.join(process.cwd(), stored.slice(1)), () => {});
+        removeStoredFile(stored);
     }
+};
+
+const saveCropBase64Images = (rawImages, createdFiles) => {
+    if (rawImages === undefined || rawImages === null) return { paths: [] };
+    let list = rawImages;
+    if (typeof rawImages === "string") {
+        const trimmed = rawImages.trim();
+        if (!trimmed) return { paths: [] };
+        if (trimmed.startsWith("[")) {
+            try {
+                list = JSON.parse(trimmed);
+            } catch {
+                return { error: "images must be an array of Base64 image strings" };
+            }
+        } else {
+            list = [trimmed];
+        }
+    }
+    if (!Array.isArray(list)) {
+        return { error: "images must be an array of Base64 image strings" };
+    }
+    if (list.length > 5) {
+        return { error: "Maximum 5 crop images allowed" };
+    }
+
+    const paths = [];
+    for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (typeof item !== "string" || !item.trim()) continue;
+        const trimmed = item.trim();
+        if (trimmed.startsWith("/uploads/crops/")) {
+            paths.push(trimmed);
+            continue;
+        }
+        if (!isBase64DataUri(trimmed)) {
+            return { error: `Image ${i + 1} must be a valid Base64 data URI` };
+        }
+        const saved = saveBase64File(trimmed, {
+            targetDir: CROP_UPLOAD_DIR,
+            allowedExts: IMAGE_EXTS,
+            fieldName: `images[${i}]`,
+        });
+        if (saved.error) return { error: saved.error };
+        createdFiles.push(saved.storedPath);
+        paths.push(saved.storedPath);
+    }
+    return { paths };
 };
 
 const parseBool = (val, fallback) => {
@@ -317,6 +367,7 @@ export const getMyCropProduct = async (req, res) => {
 
 export const createCropProduct = async (req, res) => {
     let saved = false;
+    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -406,7 +457,11 @@ export const createCropProduct = async (req, res) => {
                     : firstTier.price;
         }
 
-        const uploadedImages = Array.isArray(req.files) ? req.files.map(toStoredPath) : [];
+        const imageResult = saveCropBase64Images(req.body.images, createdFiles);
+        if (imageResult.error) {
+            return ResponseService.badRequest(res, imageResult.error);
+        }
+        const uploadedImages = imageResult.paths;
 
         const created = await cropProductModel.create({
             villagerId: villager.id,
@@ -445,12 +500,13 @@ export const createCropProduct = async (req, res) => {
         console.error(err);
         return ResponseService.error(res, err.message);
     } finally {
-        if (!saved) removeFiles(req.files);
+        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
 export const updateCropProduct = async (req, res) => {
     let saved = false;
+    const createdFiles = [];
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
@@ -558,8 +614,9 @@ export const updateCropProduct = async (req, res) => {
             if (Number.isFinite(bp) && bp > 0) updates.basePricePerUnit = Number(bp.toFixed(2));
         }
 
-        // Image updates: keep retained images + append newly uploaded ones
+        // Image updates: keep retained images + append newly uploaded Base64 ones
         let retainedImages = product.images || [];
+        let removedImages = [];
         if (req.body.existingImages !== undefined) {
             let parsedExisting = req.body.existingImages;
             if (typeof parsedExisting === "string") {
@@ -570,18 +627,25 @@ export const updateCropProduct = async (req, res) => {
                 }
             }
             if (Array.isArray(parsedExisting)) {
-                const removed = retainedImages.filter((img) => !parsedExisting.includes(img));
-                removed.forEach(removeStoredImage);
+                removedImages = retainedImages.filter((img) => !parsedExisting.includes(img));
                 retainedImages = parsedExisting.filter((img) => typeof img === "string");
             }
         }
-        const newlyUploaded = Array.isArray(req.files) ? req.files.map(toStoredPath) : [];
+        const imageResult = saveCropBase64Images(req.body.images, createdFiles);
+        if (imageResult.error) {
+            return ResponseService.badRequest(res, imageResult.error);
+        }
+        const newlyUploaded = imageResult.paths;
+        if (retainedImages.length + newlyUploaded.length > 5) {
+            return ResponseService.badRequest(res, "Maximum 5 crop images allowed");
+        }
         if (req.body.existingImages !== undefined || newlyUploaded.length > 0) {
             updates.images = [...retainedImages, ...newlyUploaded].slice(0, 5);
         }
 
         await product.update(updates);
         saved = true;
+        removedImages.forEach(removeStoredCropImage);
 
         const full = await cropProductModel.findByPk(product.id, { include: PRODUCT_INCLUDE });
         return ResponseService.success(res, "Crop product updated successfully", formatProduct(full));
@@ -589,7 +653,7 @@ export const updateCropProduct = async (req, res) => {
         console.error(err);
         return ResponseService.error(res, err.message);
     } finally {
-        if (!saved) removeFiles(req.files);
+        if (!saved) cleanupSavedFiles(createdFiles);
     }
 };
 
