@@ -18,6 +18,7 @@ const authRouter = express.Router();
  *   post:
  *     summary: Login with username and password
  *     tags: [Auth]
+ *     security: []
  *     requestBody:
  *       required: true
  *       content:

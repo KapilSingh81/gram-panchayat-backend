@@ -46,6 +46,10 @@ const serviceIssueRouter = express.Router();
  *               remarks:
  *                 type: string
  *                 example: Handpump repair requested near ward 3
+ *               spocId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Admin only - assign issue on behalf of a specific SPOC
  *     responses:
  *       201: { description: Service issued successfully }
  *       400: { description: Validation error or villager does not belong to selected village }
@@ -62,6 +66,7 @@ serviceIssueRouter.post("/create", Auth, createServiceIssue);
  *     tags: [Service Issue]
  *     parameters:
  *       - { in: query, name: villageId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: spocId, schema: { type: string, format: uuid }, description: Admin only - filter by SPOC }
  *       - { in: query, name: villagerId, schema: { type: string, format: uuid } }
  *       - { in: query, name: categoryId, schema: { type: string, format: uuid }, description: "Service/category id" }
  *       - { in: query, name: status, schema: { type: string, enum: [PENDING, COMPLETED, CANCELLED, OPEN, CLOSED, CANCEL] } }
@@ -124,6 +129,30 @@ serviceIssueRouter.put("/update/:id", Auth, updateServiceIssue);
  * /api/service-issue/status/{id}:
  *   patch:
  *     summary: Update status of a service issue (PENDING/OPEN, COMPLETED/CLOSED, CANCELLED/CANCEL)
+ *     tags: [Service Issue]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [status]
+ *             properties:
+ *               status:
+ *                 type: string
+ *                 enum: [PENDING, COMPLETED, CANCELLED]
+ *               statusRemarks:
+ *                 type: string
+ *                 example: Issue resolved by panchayat technician
+ *     responses:
+ *       200: { description: Service issue status updated successfully }
+ *       400: { description: Invalid status }
+ *       403: { description: Outside SPOC scope }
+ *       404: { description: Service issue not found }
+ *   put:
+ *     summary: Update status of a service issue (PUT alias for PATCH)
  *     tags: [Service Issue]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }

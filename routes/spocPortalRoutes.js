@@ -56,6 +56,7 @@ spocPortalRouter.get("/villages", Auth, getSpocVillages);
  *     tags: [SPOC Portal]
  *     parameters:
  *       - { in: query, name: villageId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: spocId, schema: { type: string, format: uuid }, description: Admin only - filter villagers for a specific SPOC }
  *       - { in: query, name: status, schema: { type: boolean }, description: Defaults to true (active villagers) }
  *       - { in: query, name: search, schema: { type: string } }
  *     responses:

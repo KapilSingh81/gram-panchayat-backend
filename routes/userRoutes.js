@@ -31,6 +31,10 @@ const userRouter = express.Router();
  *         password: { type: string, minLength: 8, description: Optional on update }
  *         confirmPassword: { type: string }
  *         phoneNumber: { type: string, description: 10 digits, example: "9876543210" }
+ *         organization: { type: string }
+ *         designation: { type: string }
+ *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
+ *         removePhotograph: { type: boolean, description: Set true on update to clear photograph }
  *         status: { type: boolean, example: true }
  *     SpocFields:
  *       type: object
@@ -51,6 +55,8 @@ const userRouter = express.Router();
  *           type: array
  *           description: Exactly one id for SINGLE, one or more for MULTIPLE. Must belong to gramPanchayatId (or blockId).
  *           items: { type: string, format: uuid }
+ *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
+ *         removePhotograph: { type: boolean, description: Set true on update to clear photograph }
  *         status: { type: boolean }
  *     StakeholderFields:
  *       type: object
@@ -65,6 +71,8 @@ const userRouter = express.Router();
  *         designation: { type: string, example: Program Manager }
  *         stateId: { type: string, format: uuid, description: Area of interest (optional) }
  *         districtId: { type: string, format: uuid, description: Area of interest (optional) }
+ *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
+ *         removePhotograph: { type: boolean, description: Set true on update to clear photograph }
  *         status: { type: boolean }
  *     VillagerFields:
  *       type: object
@@ -87,6 +95,7 @@ const userRouter = express.Router();
  *         address: { type: string }
  *         khasraNumber: { type: string }
  *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
+ *         removePhotograph: { type: boolean, description: Set true on update to clear photograph }
  *         stateId: { type: string, format: uuid }
  *         districtId: { type: string, format: uuid }
  *         subDistrictId: { type: string, format: uuid }
@@ -97,6 +106,60 @@ const userRouter = express.Router();
  *         documentFile: { type: string, description: Base64 data URI (jpg, jpeg, png, pdf) }
  *         password: { type: string, description: Defaults to the phone number on create }
  *         status: { type: boolean }
+ *     AnyUserFields:
+ *       type: object
+ *       properties:
+ *         roleId: { type: string, format: uuid, description: Target role UUID (required on create unless role is provided) }
+ *         role: { type: string, description: Target role name (e.g. Admin, SPOC, Stakeholder, Villager, or custom role name) }
+ *         fullName: { type: string }
+ *         email: { type: string, format: email }
+ *         username: { type: string }
+ *         password: { type: string, minLength: 8 }
+ *         confirmPassword: { type: string }
+ *         phoneNumber: { type: string, description: 10 digits }
+ *         organization: { type: string }
+ *         designation: { type: string }
+ *         address: { type: string }
+ *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
+ *         removePhotograph: { type: boolean }
+ *         stateId: { type: string, format: uuid }
+ *         districtId: { type: string, format: uuid }
+ *         subDistrictId: { type: string, format: uuid }
+ *         blockId: { type: string, format: uuid }
+ *         gramPanchayatId: { type: string, format: uuid }
+ *         villageId: { type: string, format: uuid }
+ *         spocType: { type: string, enum: [SINGLE, MULTIPLE] }
+ *         villageIds:
+ *           type: array
+ *           items: { type: string, format: uuid }
+ *         status: { type: boolean }
+ *     ProfileUpdateFields:
+ *       type: object
+ *       properties:
+ *         fullName: { type: string }
+ *         firstName: { type: string, description: Villager profile }
+ *         lastName: { type: string, description: Villager profile }
+ *         fatherHusbandName: { type: string, description: Villager profile }
+ *         gender: { type: string, enum: [MALE, FEMALE, OTHER] }
+ *         dateOfBirth: { type: string, format: date }
+ *         religion: { type: string }
+ *         category: { type: string }
+ *         caste: { type: string }
+ *         voterId: { type: string }
+ *         khasraNumber: { type: string }
+ *         email: { type: string, format: email }
+ *         username: { type: string }
+ *         phoneNumber: { type: string, description: 10 digits }
+ *         organization: { type: string }
+ *         designation: { type: string }
+ *         address: { type: string }
+ *         photograph: { type: string, description: Base64 data URI (image/jpeg, image/png, image/webp) }
+ *         profileImage: { type: string, description: Alias for photograph }
+ *         removePhotograph: { type: boolean }
+ *         currentPassword: { type: string, description: Verified if provided when changing password }
+ *         newPassword: { type: string, minLength: 8 }
+ *         password: { type: string, minLength: 8, description: Alias for newPassword }
+ *         confirmPassword: { type: string }
  */
 
 /**
@@ -105,6 +168,7 @@ const userRouter = express.Router();
  *   post:
  *     summary: Create an admin
  *     tags: [User]
+ *     security: []
  *     requestBody:
  *       required: true
  *       content:
@@ -127,6 +191,7 @@ userRouter.post('/admin/create', createAdmin);
  *   put:
  *     summary: Update an admin (password optional)
  *     tags: [User]
+ *     security: []
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
  *     requestBody:
@@ -273,12 +338,99 @@ userRouter.put('/villager/update/:id', Auth, updateVillager);
 
 /**
  * @swagger
+ * /api/user/profile:
+ *   get:
+ *     summary: Get the logged-in user's profile
+ *     tags: [User]
+ *     responses:
+ *       200: { description: Profile fetched successfully }
+ *       401: { description: Unauthorized }
+ *       404: { description: Profile not found }
+ *   put:
+ *     summary: Update the logged-in user's profile (JSON with optional Base64 photograph)
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ProfileUpdateFields'
+ *     responses:
+ *       200: { description: Profile updated successfully }
+ *       400: { description: Validation error, duplicate field, or invalid password/image }
+ *       401: { description: Unauthorized }
+ *       404: { description: User not found }
+ */
+userRouter.get('/profile', Auth, getMyProfile);
+userRouter.put('/profile', Auth, updateMyProfile);
+
+/**
+ * @swagger
+ * /api/user/create:
+ *   post:
+ *     summary: Create a user for any built-in or custom role (Admin only)
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/AnyUserFields'
+ *     responses:
+ *       201: { description: User created successfully }
+ *       400: { description: Validation error or duplicate email/username/aadhar/villagerCode }
+ *       403: { description: Only Admin can create users across roles }
+ *       404: { description: Role or location not found }
+ */
+userRouter.post('/create', Auth, createAnyUser);
+
+/**
+ * @swagger
+ * /api/user/update/{id}:
+ *   put:
+ *     summary: Update a user of any built-in or custom role (Admin only)
+ *     tags: [User]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/AnyUserFields'
+ *     responses:
+ *       200: { description: User updated successfully }
+ *       400: { description: Validation error, invalid id, or duplicate field }
+ *       403: { description: Only Admin can update users }
+ *       404: { description: User, role, or location not found }
+ */
+userRouter.put('/update/:id', Auth, updateAnyUser);
+
+/**
+ * @swagger
+ * /api/user/delete/{id}:
+ *   delete:
+ *     summary: Soft delete any user by ID (Admin only; cannot delete own active account)
+ *     tags: [User]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: User deleted successfully }
+ *       400: { description: Invalid user id or attempting to delete own account }
+ *       403: { description: Only Admin can delete users }
+ *       404: { description: User not found }
+ */
+userRouter.delete('/delete/:id', Auth, deleteAnyUser);
+
+/**
+ * @swagger
  * /api/user/list:
  *   get:
- *     summary: List users (optionally filtered by role, location, status, and search; SPOC login automatically scopes to villagers in SPOC's assigned villages)
+ *     summary: List users (optionally filtered by role, roleId, location, status, and search; SPOC login automatically scopes to villagers in SPOC's assigned villages)
  *     tags: [User]
  *     parameters:
  *       - { in: query, name: role, schema: { type: string, enum: [admin, spoc, stakeholder, villager] }, description: Optional. Omit to get all users (SPOC always receives villagers). }
+ *       - { in: query, name: roleId, schema: { type: string, format: uuid }, description: Optional role UUID filter (ignored if role is supplied) }
  *       - { in: query, name: stateId, schema: { type: string, format: uuid } }
  *       - { in: query, name: districtId, schema: { type: string, format: uuid } }
  *       - { in: query, name: subDistrictId, schema: { type: string, format: uuid } }
@@ -292,12 +444,6 @@ userRouter.put('/villager/update/:id', Auth, updateVillager);
  *       200: { description: List of users, each with its role }
  *       400: { description: Invalid role or filter }
  */
-userRouter.get('/profile', Auth, getMyProfile);
-userRouter.put('/profile', Auth, updateMyProfile);
-userRouter.post('/create', Auth, createAnyUser);
-userRouter.put('/update/:id', Auth, updateAnyUser);
-userRouter.delete('/delete/:id', Auth, deleteAnyUser);
-
 userRouter.get('/list', Auth, listUsers);
 
 /**

@@ -50,6 +50,25 @@ const dashboardRouter = express.Router();
  *       400:
  *         description: Invalid filter UUID
  */
+/**
+ * @swagger
+ * /api/dashboard:
+ *   get:
+ *     summary: Get portal dashboard overview (alias for /api/dashboard/overview)
+ *     tags: [Dashboard]
+ *     parameters:
+ *       - { in: query, name: countryId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: stateId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: districtId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: subDistrictId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: blockId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: gramPanchayatId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: villageId, schema: { type: string, format: uuid } }
+ *       - { in: query, name: includeMap, schema: { type: boolean, default: true }, description: Set to false to omit map GeoJSON from the overview response }
+ *     responses:
+ *       200: { description: Dashboard overview data with counts, demographics, breakdown, recent users, and map GeoJSON }
+ *       400: { description: Invalid filter UUID }
+ */
 dashboardRouter.get('/', Auth, getDashboardOverview);
 dashboardRouter.get('/overview', Auth, getDashboardOverview);
 

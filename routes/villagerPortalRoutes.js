@@ -60,9 +60,18 @@ const villagerPortalRouter = express.Router();
  *           default: KG
  *         basePricePerUnit: { type: number, description: Optional; auto-calculated from first price tier if omitted }
  *         priceTiers:
- *           type: string
- *           description: 'JSON array of pack tiers, e.g. [{"quantity":5,"unit":"KG","price":450,"mrp":500,"label":"5 kg Pack"}]'
- *           example: '[{"quantity":5,"unit":"KG","price":450,"mrp":500,"label":"5 kg Pack"}]'
+ *           type: array
+ *           description: 'Pack/price tiers array (JSON string also accepted), e.g. [{"quantity":5,"unit":"KG","price":450,"mrp":500,"label":"5 kg Pack"}]'
+ *           items:
+ *             type: object
+ *             required: [quantity, price]
+ *             properties:
+ *               id: { type: string }
+ *               label: { type: string, example: "5 kg Pack" }
+ *               quantity: { type: number, example: 5 }
+ *               unit: { type: string, enum: [KG, G, QUINTAL, TON, LITER, ML, PIECE, DOZEN, BUNCH], example: KG }
+ *               price: { type: number, example: 450 }
+ *               mrp: { type: number, nullable: true, example: 500 }
  *         shelfLifeDays: { type: integer, minimum: 1, example: 180 }
  *         minOrderNote: { type: string, example: Minimum 5 kg pack }
  *         isActive: { type: boolean, default: true }
@@ -200,7 +209,7 @@ villagerPortalRouter.post("/products", Auth, createCropProduct);
  *                   existingImages:
  *                     type: array
  *                     items: { type: string }
- *                     description: Array of existing image paths to retain
+ *                     description: Array of existing Base64 data URIs (or stored paths) to retain
  *     responses:
  *       200: { description: Crop product updated successfully }
  *       400: { description: Validation error or invalid product ID }
