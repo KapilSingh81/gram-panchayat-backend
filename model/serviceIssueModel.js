@@ -25,7 +25,7 @@ const serviceIssueModel = dbConnect.define("service_issues", {
     },
     spocId: {
         type: DataTypes.UUID,
-        allowNull: false,
+        allowNull: true,
     },
     villagerId: {
         type: DataTypes.UUID,

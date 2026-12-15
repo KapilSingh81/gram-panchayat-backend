@@ -145,18 +145,51 @@ const buildStatusPatch = (newStatus, statusRemarks, userId) => {
     return patch;
 };
 
+const resolveVillageSpocId = async (villageId) => {
+    if (!villageId) return null;
+    const spocRole = await roleModel.findOne({
+        where: { name: { [Op.iLike]: "spoc" }, is_deleted: false },
+        attributes: ["id"],
+    });
+    if (!spocRole) return null;
+
+    const spoc = await userModel.findOne({
+        where: {
+            roleId: spocRole.id,
+            is_deleted: false,
+            status: true,
+            villageIds: { [Op.contains]: [villageId] },
+        },
+        attributes: ["id"],
+        order: [["createdAt", "ASC"]],
+    });
+    return spoc?.id || null;
+};
+
 export const createServiceIssue = async (req, res) => {
     try {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
 
-        if (!auth.isSpoc && !auth.isAdmin) {
-            return ResponseService.forbidden(res, "Only SPOC or Admin can issue services");
+        if (!auth.isSpoc && !auth.isAdmin && !auth.isVillager) {
+            return ResponseService.forbidden(res, "Only Villagers, SPOC, or Admin can issue services");
         }
 
         let { villageId, villagerId, categoryId, remarks, spocId } = req.body;
 
-        if (auth.isSpoc) {
+        if (auth.isVillager) {
+            if (!auth.user.villageId) {
+                return ResponseService.badRequest(res, "No village is assigned to your villager account");
+            }
+            if (villageId && String(villageId).trim() !== auth.user.villageId) {
+                return ResponseService.forbidden(res, "You can only issue services for your own village");
+            }
+            if (villagerId && String(villagerId).trim() !== auth.user.id) {
+                return ResponseService.forbidden(res, "You can only issue services for yourself");
+            }
+            villageId = auth.user.villageId;
+            villagerId = auth.user.id;
+        } else if (auth.isSpoc) {
             if (auth.spocVillageIds.length === 0) {
                 return ResponseService.forbidden(res, "No villages are assigned to your SPOC account");
             }
@@ -187,11 +220,13 @@ export const createServiceIssue = async (req, res) => {
             return ResponseService.notFound(res, villageResolved.notFound);
         }
 
-        const villager = await userModel.findOne({
-            where: { id: villagerId, is_deleted: false },
-            include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
-        });
-        if (!villager || villager.role?.name?.toLowerCase() !== "villager") {
+        const villager = auth.isVillager
+            ? auth.user
+            : await userModel.findOne({
+                where: { id: villagerId, is_deleted: false },
+                include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
+            });
+        if (!auth.isVillager && (!villager || villager.role?.name?.toLowerCase() !== "villager")) {
             return ResponseService.notFound(res, "Villager not found");
         }
         if (villager.status === false) {
@@ -208,19 +243,24 @@ export const createServiceIssue = async (req, res) => {
             return ResponseService.notFound(res, "Service category not found or inactive");
         }
 
-        let assignedSpocId = auth.user.id;
-        if (auth.isAdmin && spocId) {
-            if (!UUID_REGEX.test(String(spocId))) {
-                return ResponseService.badRequest(res, "Invalid spocId");
+        let assignedSpocId = null;
+        if (auth.isVillager) {
+            assignedSpocId = await resolveVillageSpocId(villageId);
+        } else {
+            assignedSpocId = auth.user.id;
+            if (auth.isAdmin && spocId) {
+                if (!UUID_REGEX.test(String(spocId))) {
+                    return ResponseService.badRequest(res, "Invalid spocId");
+                }
+                const targetSpoc = await userModel.findOne({
+                    where: { id: spocId, is_deleted: false },
+                    include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
+                });
+                if (!targetSpoc || targetSpoc.role?.name?.toLowerCase() !== "spoc") {
+                    return ResponseService.notFound(res, "SPOC not found");
+                }
+                assignedSpocId = targetSpoc.id;
             }
-            const targetSpoc = await userModel.findOne({
-                where: { id: spocId, is_deleted: false },
-                include: [{ model: roleModel, as: "role", attributes: ["id", "name"] }],
-            });
-            if (!targetSpoc || targetSpoc.role?.name?.toLowerCase() !== "spoc") {
-                return ResponseService.notFound(res, "SPOC not found");
-            }
-            assignedSpocId = targetSpoc.id;
         }
 
         let created;
@@ -259,13 +299,26 @@ export const listServiceIssues = async (req, res) => {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
 
-        if (!auth.isSpoc && !auth.isAdmin) {
-            return ResponseService.forbidden(res, "Only SPOC or Admin can view service issues");
+        if (!auth.isSpoc && !auth.isAdmin && !auth.isVillager) {
+            return ResponseService.forbidden(res, "Only Villagers, SPOC, or Admin can view service issues");
         }
 
         const where = { is_deleted: false };
 
-        if (auth.isSpoc) {
+        if (auth.isVillager) {
+            if (req.query.villagerId && req.query.villagerId !== auth.user.id) {
+                return ResponseService.forbidden(res, "You can only view your own service issues");
+            }
+            if (req.query.villageId) {
+                if (!UUID_REGEX.test(req.query.villageId)) {
+                    return ResponseService.badRequest(res, "Invalid villageId");
+                }
+                if (auth.user.villageId && req.query.villageId !== auth.user.villageId) {
+                    return ResponseService.forbidden(res, "You do not have access to this village");
+                }
+            }
+            where.villagerId = auth.user.id;
+        } else if (auth.isSpoc) {
             if (auth.spocVillageIds.length === 0) {
                 if (req.query.page !== undefined || req.query.limit !== undefined) {
                     return ResponseService.success(res, "Success", {
@@ -297,7 +350,7 @@ export const listServiceIssues = async (req, res) => {
             }
         }
 
-        if (req.query.villagerId) {
+        if (!auth.isVillager && req.query.villagerId) {
             if (!UUID_REGEX.test(req.query.villagerId)) return ResponseService.badRequest(res, "Invalid villagerId");
             where.villagerId = req.query.villagerId;
         }
@@ -372,8 +425,8 @@ export const getServiceIssueById = async (req, res) => {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
 
-        if (!auth.isSpoc && !auth.isAdmin) {
-            return ResponseService.forbidden(res, "Only SPOC or Admin can view service issues");
+        if (!auth.isSpoc && !auth.isAdmin && !auth.isVillager) {
+            return ResponseService.forbidden(res, "Only Villagers, SPOC, or Admin can view service issues");
         }
 
         const { id } = req.params;
@@ -385,6 +438,9 @@ export const getServiceIssueById = async (req, res) => {
         });
         if (!issue) return ResponseService.notFound(res, "Service issue not found");
 
+        if (auth.isVillager && issue.villagerId !== auth.user.id) {
+            return ResponseService.forbidden(res, "You do not have access to this service issue");
+        }
         if (auth.isSpoc && !auth.spocVillageIds.includes(issue.villageId)) {
             return ResponseService.forbidden(res, "You do not have access to this service issue");
         }
@@ -401,8 +457,8 @@ export const updateServiceIssue = async (req, res) => {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
 
-        if (!auth.isSpoc && !auth.isAdmin) {
-            return ResponseService.forbidden(res, "Only SPOC or Admin can update service issues");
+        if (!auth.isSpoc && !auth.isAdmin && !auth.isVillager) {
+            return ResponseService.forbidden(res, "Only Villagers, SPOC, or Admin can update service issues");
         }
 
         const { id } = req.params;
@@ -411,6 +467,14 @@ export const updateServiceIssue = async (req, res) => {
         const issue = await serviceIssueModel.findOne({ where: { id, is_deleted: false } });
         if (!issue) return ResponseService.notFound(res, "Service issue not found");
 
+        if (auth.isVillager) {
+            if (issue.villagerId !== auth.user.id) {
+                return ResponseService.forbidden(res, "You can only update your own service issues");
+            }
+            if (issue.status !== "PENDING") {
+                return ResponseService.badRequest(res, "Only pending service issues can be edited");
+            }
+        }
         if (auth.isSpoc && !auth.spocVillageIds.includes(issue.villageId)) {
             return ResponseService.forbidden(res, "You do not have access to this service issue");
         }
@@ -440,6 +504,9 @@ export const updateServiceIssue = async (req, res) => {
             if (!normalized) {
                 return ResponseService.badRequest(res, `status must be one of ${SERVICE_ISSUE_STATUSES.join(", ")}`);
             }
+            if (auth.isVillager && normalized === "COMPLETED") {
+                return ResponseService.forbidden(res, "Villagers can only cancel a pending service issue");
+            }
             Object.assign(patch, buildStatusPatch(normalized, req.body.statusRemarks, auth.user.id));
         } else if (req.body.statusRemarks !== undefined) {
             patch.statusRemarks = typeof req.body.statusRemarks === "string" && req.body.statusRemarks.trim()
@@ -465,8 +532,8 @@ export const updateServiceIssueStatus = async (req, res) => {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
 
-        if (!auth.isSpoc && !auth.isAdmin) {
-            return ResponseService.forbidden(res, "Only SPOC or Admin can update service issue status");
+        if (!auth.isSpoc && !auth.isAdmin && !auth.isVillager) {
+            return ResponseService.forbidden(res, "Only Villagers, SPOC, or Admin can update service issue status");
         }
 
         const { id } = req.params;
@@ -475,6 +542,14 @@ export const updateServiceIssueStatus = async (req, res) => {
         const issue = await serviceIssueModel.findOne({ where: { id, is_deleted: false } });
         if (!issue) return ResponseService.notFound(res, "Service issue not found");
 
+        if (auth.isVillager) {
+            if (issue.villagerId !== auth.user.id) {
+                return ResponseService.forbidden(res, "You can only update your own service issues");
+            }
+            if (issue.status !== "PENDING") {
+                return ResponseService.badRequest(res, "Only pending service issues can be cancelled");
+            }
+        }
         if (auth.isSpoc && !auth.spocVillageIds.includes(issue.villageId)) {
             return ResponseService.forbidden(res, "You do not have access to this service issue");
         }
@@ -482,6 +557,9 @@ export const updateServiceIssueStatus = async (req, res) => {
         const normalized = normalizeServiceStatus(req.body.status);
         if (!normalized) {
             return ResponseService.badRequest(res, `status must be one of ${SERVICE_ISSUE_STATUSES.join(", ")}`);
+        }
+        if (auth.isVillager && normalized !== "CANCELLED") {
+            return ResponseService.forbidden(res, "Villagers can only cancel their own pending service issues");
         }
 
         await issue.update(buildStatusPatch(normalized, req.body.statusRemarks, auth.user.id));
@@ -502,8 +580,8 @@ export const deleteServiceIssue = async (req, res) => {
         const auth = await requireAuthContext(req, res);
         if (!auth) return;
 
-        if (!auth.isSpoc && !auth.isAdmin) {
-            return ResponseService.forbidden(res, "Only SPOC or Admin can delete service issues");
+        if (!auth.isSpoc && !auth.isAdmin && !auth.isVillager) {
+            return ResponseService.forbidden(res, "Only Villagers, SPOC, or Admin can delete service issues");
         }
 
         const { id } = req.params;
@@ -512,6 +590,14 @@ export const deleteServiceIssue = async (req, res) => {
         const issue = await serviceIssueModel.findOne({ where: { id, is_deleted: false } });
         if (!issue) return ResponseService.notFound(res, "Service issue not found");
 
+        if (auth.isVillager) {
+            if (issue.villagerId !== auth.user.id) {
+                return ResponseService.forbidden(res, "You can only delete your own service issues");
+            }
+            if (issue.status !== "PENDING") {
+                return ResponseService.badRequest(res, "Only pending service issues can be deleted");
+            }
+        }
         if (auth.isSpoc && !auth.spocVillageIds.includes(issue.villageId)) {
             return ResponseService.forbidden(res, "You do not have access to this service issue");
         }

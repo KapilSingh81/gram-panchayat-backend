@@ -15,14 +15,14 @@ const serviceIssueRouter = express.Router();
  * @swagger
  * tags:
  *   name: Service Issue
- *   description: SPOC village-wise villager service issue management APIs
+ *   description: Village-wise service issue management APIs for Villagers (self-service), SPOCs, and Admin
  */
 
 /**
  * @swagger
  * /api/service-issue/create:
  *   post:
- *     summary: Issue a service/category request for a villager in SPOC's assigned village
+ *     summary: Issue a service/category request (Villager for self, SPOC for assigned villages, or Admin)
  *     tags: [Service Issue]
  *     requestBody:
  *       required: true
@@ -30,15 +30,16 @@ const serviceIssueRouter = express.Router();
  *         application/json:
  *           schema:
  *             type: object
- *             required: [villageId, villagerId, categoryId, remarks]
+ *             required: [categoryId, remarks]
  *             properties:
  *               villageId:
  *                 type: string
  *                 format: uuid
- *                 description: Optional only if SPOC is assigned to a single village
+ *                 description: Optional for Villager (uses own village) and single-village SPOC; required for multi-village SPOC / Admin
  *               villagerId:
  *                 type: string
  *                 format: uuid
+ *                 description: Optional for Villager (uses logged-in villager); required for SPOC / Admin
  *               categoryId:
  *                 type: string
  *                 format: uuid
@@ -53,7 +54,7 @@ const serviceIssueRouter = express.Router();
  *     responses:
  *       201: { description: Service issued successfully }
  *       400: { description: Validation error or villager does not belong to selected village }
- *       403: { description: Unauthorized role or village outside SPOC scope }
+ *       403: { description: Unauthorized role or village/villager outside caller scope }
  *       404: { description: Village, villager, or service category not found }
  */
 serviceIssueRouter.post("/create", Auth, createServiceIssue);
@@ -62,7 +63,7 @@ serviceIssueRouter.post("/create", Auth, createServiceIssue);
  * @swagger
  * /api/service-issue/list:
  *   get:
- *     summary: List issued services (automatically scoped to SPOC's assigned villages)
+ *     summary: List issued services (Villager sees own issues; SPOC sees assigned villages; Admin sees all)
  *     tags: [Service Issue]
  *     parameters:
  *       - { in: query, name: villageId, schema: { type: string, format: uuid } }
@@ -101,7 +102,7 @@ serviceIssueRouter.get("/get/:id", Auth, getServiceIssueById);
  * @swagger
  * /api/service-issue/update/{id}:
  *   put:
- *     summary: Update a service issue (category, remarks, status, statusRemarks)
+ *     summary: Update a service issue (Villager can edit/cancel own pending issue; SPOC/Admin can update any in scope)
  *     tags: [Service Issue]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
@@ -128,7 +129,7 @@ serviceIssueRouter.put("/update/:id", Auth, updateServiceIssue);
  * @swagger
  * /api/service-issue/status/{id}:
  *   patch:
- *     summary: Update status of a service issue (PENDING/OPEN, COMPLETED/CLOSED, CANCELLED/CANCEL)
+ *     summary: Update status of a service issue (SPOC/Admin any status; Villager can cancel own pending issue)
  *     tags: [Service Issue]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }

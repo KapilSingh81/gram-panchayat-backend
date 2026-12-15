@@ -56,6 +56,7 @@ app.use('/api/ecommerce', ecommerceRouter);
 
 dbConnect.sync()
     .then(() => ensureBase64StorageSchema(dbConnect))
+    .then(() => dbConnect.query(`ALTER TABLE service_issues ALTER COLUMN "spocId" DROP NOT NULL;`).catch(() => {}))
     .then(() => console.log('Database synced'))
     .catch(err => console.log(err));
 
